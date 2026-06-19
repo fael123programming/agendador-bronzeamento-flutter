@@ -18,8 +18,8 @@ class Database extends StatelessWidget {
   Widget build(BuildContext context) {
     final BronzeController bronzeController = Get.find();
     final ClientController clientController = Get.find();
-    
-    final List<Map<String, dynamic>> settingItems = <Map<String, dynamic>> [
+
+    final List<Map<String, dynamic>> settingItems = <Map<String, dynamic>>[
       {
         'settingItem': SettingItem(
           title: 'Importar',
@@ -46,7 +46,8 @@ class Database extends StatelessWidget {
                               const SizedBox(height: 10),
                               const Text(
                                 'Importar Base de Dados',
-                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                    fontSize: 20, fontWeight: FontWeight.bold),
                                 textAlign: TextAlign.center,
                               ),
                               const SizedBox(height: 15),
@@ -61,9 +62,11 @@ class Database extends StatelessWidget {
                                     child: ElevatedButton(
                                       style: ElevatedButton.styleFrom(
                                         minimumSize: const Size(0, 45),
-                                        backgroundColor: const Color.fromARGB(255, 255, 17, 0),
+                                        backgroundColor: const Color.fromARGB(
+                                            255, 255, 17, 0),
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
                                         ),
                                       ),
                                       onPressed: () => Get.back(),
@@ -78,78 +81,121 @@ class Database extends StatelessWidget {
                                     child: ElevatedButton(
                                       style: ElevatedButton.styleFrom(
                                         minimumSize: const Size(0, 45),
-                                        backgroundColor: const Color.fromARGB(255, 0, 255, 8),
+                                        backgroundColor: const Color.fromARGB(
+                                            255, 0, 255, 8),
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
                                         ),
                                       ),
                                       onPressed: () async {
                                         Get.back();
-                                        FilePickerResult? result = await FilePicker.platform.pickFiles();
+                                        FilePickerResult? result =
+                                            await FilePicker.platform
+                                                .pickFiles();
                                         if (result != null) {
                                           bool error = false;
-                                          PlatformFile platFile = result.files[0];
-                                          if (platFile.path == null || platFile.extension != 'db') {
+                                          PlatformFile platFile =
+                                              result.files[0];
+                                          if (platFile.path == null ||
+                                              platFile.extension != 'db') {
                                             error = true;
-                                          } else if (
-                                            await DatabaseHelper().isValidDatabase(platFile.path!) &&
-                                            await DatabaseHelper().migrateDatabase(platFile.path!)
-                                          ) {
+                                          } else if (await DatabaseHelper()
+                                                  .isValidDatabase(
+                                                      platFile.path!) &&
+                                              await DatabaseHelper()
+                                                  .migrateDatabase(
+                                                      platFile.path!)) {
                                             await clientController.fetch();
                                             await bronzeController.fetch();
-                                            final ConfigController configController = Get.find();
+                                            final ConfigController
+                                                configController = Get.find();
                                             await configController.fetch();
                                             Get.dialog(
                                               Column(
-                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
                                                 children: [
                                                   Padding(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 40),
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 40),
                                                     child: Container(
-                                                      decoration: const BoxDecoration(
+                                                      decoration:
+                                                          const BoxDecoration(
                                                         color: Colors.white,
-                                                        borderRadius: BorderRadius.all(
+                                                        borderRadius:
+                                                            BorderRadius.all(
                                                           Radius.circular(20),
                                                         ),
                                                       ),
                                                       child: Padding(
-                                                        padding: const EdgeInsets.all(20.0),
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(20.0),
                                                         child: Material(
                                                           child: Column(
                                                             children: [
-                                                              const SizedBox(height: 10),
+                                                              const SizedBox(
+                                                                  height: 10),
                                                               const Text(
                                                                 'Importação de Base de Dados',
-                                                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                                                                textAlign: TextAlign.center,
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        20,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .bold),
+                                                                textAlign:
+                                                                    TextAlign
+                                                                        .center,
                                                               ),
-                                                              const SizedBox(height: 15),
+                                                              const SizedBox(
+                                                                  height: 15),
                                                               const Text(
                                                                 'Base de dados importada com sucesso!',
-                                                                textAlign: TextAlign.center,
+                                                                textAlign:
+                                                                    TextAlign
+                                                                        .center,
                                                               ),
-                                                              const SizedBox(height: 20),
+                                                              const SizedBox(
+                                                                  height: 20),
                                                               Row(
                                                                 children: [
                                                                   Expanded(
-                                                                    child: ElevatedButton(
-                                                                      style: ElevatedButton.styleFrom(
-                                                                        minimumSize: const Size(0, 45),
-                                                                        backgroundColor: const Color.fromARGB(255, 0, 255, 8),
-                                                                        shape: RoundedRectangleBorder(
-                                                                          borderRadius: BorderRadius.circular(8),
+                                                                    child:
+                                                                        ElevatedButton(
+                                                                      style: ElevatedButton
+                                                                          .styleFrom(
+                                                                        minimumSize: const Size(
+                                                                            0,
+                                                                            45),
+                                                                        backgroundColor: const Color
+                                                                            .fromARGB(
+                                                                            255,
+                                                                            0,
+                                                                            255,
+                                                                            8),
+                                                                        shape:
+                                                                            RoundedRectangleBorder(
+                                                                          borderRadius:
+                                                                              BorderRadius.circular(8),
                                                                         ),
                                                                       ),
-                                                                      onPressed: () async {
+                                                                      onPressed:
+                                                                          () async {
                                                                         Get.back();
                                                                         // if (!context.mounted) {
                                                                         //   return;
                                                                         // }
                                                                         // Navigator.of(context).pop();
                                                                       },
-                                                                      child: const Text(
+                                                                      child:
+                                                                          const Text(
                                                                         'Ok',
-                                                                        style: TextStyle(color: Colors.white),
+                                                                        style: TextStyle(
+                                                                            color:
+                                                                                Colors.white),
                                                                       ),
                                                                     ),
                                                                   ),
@@ -170,55 +216,87 @@ class Database extends StatelessWidget {
                                           if (error) {
                                             Get.dialog(
                                               Column(
-                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
                                                 children: [
                                                   Padding(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 40),
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 40),
                                                     child: Container(
-                                                      decoration: const BoxDecoration(
+                                                      decoration:
+                                                          const BoxDecoration(
                                                         color: Colors.white,
-                                                        borderRadius: BorderRadius.all(
+                                                        borderRadius:
+                                                            BorderRadius.all(
                                                           Radius.circular(20),
                                                         ),
                                                       ),
                                                       child: Padding(
-                                                        padding: const EdgeInsets.all(20.0),
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(20.0),
                                                         child: Material(
                                                           child: Column(
                                                             children: [
-                                                              const SizedBox(height: 10),
+                                                              const SizedBox(
+                                                                  height: 10),
                                                               const Text(
                                                                 'Erro na Importação',
-                                                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                                                                textAlign: TextAlign.center,
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        20,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .bold),
+                                                                textAlign:
+                                                                    TextAlign
+                                                                        .center,
                                                               ),
-                                                              const SizedBox(height: 15),
+                                                              const SizedBox(
+                                                                  height: 15),
                                                               const Text(
                                                                 'Ops... parece que houve um erro na importação da nova base de dados. Verifique que o arquivo escolhido tenha a extensão \'db\' e que você o tenha obtido a partir de Ajustes > Base de Dados > Exportar de um aplicativo Meu Bronze',
-                                                                textAlign: TextAlign.center,
+                                                                textAlign:
+                                                                    TextAlign
+                                                                        .center,
                                                               ),
-                                                              const SizedBox(height: 20),
+                                                              const SizedBox(
+                                                                  height: 20),
                                                               Row(
                                                                 children: [
                                                                   Expanded(
-                                                                    child: ElevatedButton(
-                                                                      style: ElevatedButton.styleFrom(
-                                                                        minimumSize: const Size(0, 45),
-                                                                        backgroundColor: const Color.fromARGB(255, 255, 17, 0),
+                                                                    child:
+                                                                        ElevatedButton(
+                                                                      style: ElevatedButton
+                                                                          .styleFrom(
+                                                                        minimumSize: const Size(
+                                                                            0,
+                                                                            45),
+                                                                        backgroundColor: const Color
+                                                                            .fromARGB(
+                                                                            255,
+                                                                            255,
+                                                                            17,
+                                                                            0),
                                                                         shape: RoundedRectangleBorder(
-                                                                          borderRadius: BorderRadius.circular(8)
-                                                                        ),
+                                                                            borderRadius:
+                                                                                BorderRadius.circular(8)),
                                                                       ),
-                                                                      onPressed: () async {
+                                                                      onPressed:
+                                                                          () async {
                                                                         Get.back();
                                                                         // if (!context.mounted) {
                                                                         //   return;
                                                                         // }
                                                                         // Navigator.of(context).pop();
                                                                       },
-                                                                      child: const Text(
+                                                                      child:
+                                                                          const Text(
                                                                         'Ok',
-                                                                        style: TextStyle(color: Colors.white),
+                                                                        style: TextStyle(
+                                                                            color:
+                                                                                Colors.white),
                                                                       ),
                                                                     ),
                                                                   ),
@@ -290,7 +368,8 @@ class Database extends StatelessWidget {
                               const SizedBox(height: 10),
                               const Text(
                                 'Exportar Base de Dados',
-                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                    fontSize: 20, fontWeight: FontWeight.bold),
                                 textAlign: TextAlign.center,
                               ),
                               const SizedBox(height: 15),
@@ -305,9 +384,11 @@ class Database extends StatelessWidget {
                                     child: ElevatedButton(
                                       style: ElevatedButton.styleFrom(
                                         minimumSize: const Size(0, 45),
-                                        backgroundColor: const Color.fromARGB(255, 255, 17, 0),
+                                        backgroundColor: const Color.fromARGB(
+                                            255, 255, 17, 0),
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
                                         ),
                                       ),
                                       onPressed: () => Get.back(),
@@ -322,19 +403,21 @@ class Database extends StatelessWidget {
                                     child: ElevatedButton(
                                       style: ElevatedButton.styleFrom(
                                         minimumSize: const Size(0, 45),
-                                        backgroundColor: const Color.fromARGB(255, 0, 255, 8),
+                                        backgroundColor: const Color.fromARGB(
+                                            255, 0, 255, 8),
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
                                         ),
                                       ),
                                       onPressed: () async {
                                         // await Future.delayed(const Duration(seconds: 1));
                                         final path = await getDatabasesPath();
-                                        final finalPath = join(path, 'base_de_dados.db');
+                                        final finalPath =
+                                            join(path, 'base_de_dados.db');
                                         await Share.shareXFiles(
-                                          [XFile(finalPath)],
-                                          text: 'Exportar base_de_dados.db'
-                                        );
+                                            [XFile(finalPath)],
+                                            text: 'Exportar base_de_dados.db');
                                         Get.back();
                                         if (!context.mounted) {
                                           return;
@@ -364,7 +447,10 @@ class Database extends StatelessWidget {
       },
       {
         'settingItem': Obx(() {
-          final List<int> years = bronzeController.bronzes.map((bronze) => bronze.timestamp.year).toSet().toList();
+          final List<int> years = bronzeController.bronzes
+              .map((bronze) => bronze.timestamp.year)
+              .toSet()
+              .toList();
           years.sort((y1, y2) => y1.compareTo(y2));
           int oldestYear = years.isEmpty ? DateTime.now().year : years[0];
           return SettingItem(
@@ -393,7 +479,9 @@ class Database extends StatelessWidget {
                                 const SizedBox(height: 10),
                                 const Text(
                                   'Limpar Bronzes',
-                                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                                  style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold),
                                   textAlign: TextAlign.center,
                                 ),
                                 const SizedBox(height: 15),
@@ -408,9 +496,11 @@ class Database extends StatelessWidget {
                                       child: ElevatedButton(
                                         style: ElevatedButton.styleFrom(
                                           minimumSize: const Size(0, 45),
-                                          backgroundColor: const Color.fromARGB(255, 255, 17, 0),
+                                          backgroundColor: const Color.fromARGB(
+                                              255, 255, 17, 0),
                                           shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(8),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                           ),
                                         ),
                                         onPressed: () => Get.back(),
@@ -425,13 +515,16 @@ class Database extends StatelessWidget {
                                       child: ElevatedButton(
                                         style: ElevatedButton.styleFrom(
                                           minimumSize: const Size(0, 45),
-                                          backgroundColor: const Color.fromARGB(255, 0, 255, 8),
+                                          backgroundColor: const Color.fromARGB(
+                                              255, 0, 255, 8),
                                           shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(8),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                           ),
                                         ),
                                         onPressed: () async {
-                                          await bronzeController.deleteBronzesOfYear(oldestYear);
+                                          await bronzeController
+                                              .deleteBronzesOfYear(oldestYear);
                                           Get.back();
                                           // await Future.delayed(const Duration(seconds: 1));
                                           if (!context.mounted) {
@@ -462,33 +555,35 @@ class Database extends StatelessWidget {
         'active': false
       }
     ];
-    
+
     return Scaffold(
-      appBar: AppBar(
-        centerTitle: true,
-        title: const Text(
-          'Base de Dados',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            fontFamily: 'DancingScript'
+        appBar: AppBar(
+          centerTitle: true,
+          title: const Text(
+            'Base de Dados',
+            style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                fontFamily: 'DancingScript'),
           ),
         ),
-      ),
-      body: Obx(() {
-        settingItems[2]['active'] = bronzeController.bronzes.isNotEmpty;  // Clean.
-        settingItems[1]['active'] = bronzeController.bronzes.isNotEmpty || clientController.clients.isNotEmpty;  // Export.
-        final activeItems = settingItems.where((item) => item['active']).toList();
-        return Center(
-          child: SafeArea(
-            child: ListView.separated(
-              itemCount: activeItems.length,
-              separatorBuilder: (BuildContext context, int index) => const Divider(),
-              itemBuilder: (BuildContext context, int index) => activeItems[index]['settingItem']
+        body: Obx(() {
+          settingItems[2]['active'] =
+              bronzeController.bronzes.isNotEmpty; // Clean.
+          settingItems[1]['active'] = bronzeController.bronzes.isNotEmpty ||
+              clientController.clients.isNotEmpty; // Export.
+          final activeItems =
+              settingItems.where((item) => item['active']).toList();
+          return Center(
+            child: SafeArea(
+              child: ListView.separated(
+                  itemCount: activeItems.length,
+                  separatorBuilder: (BuildContext context, int index) =>
+                      const Divider(),
+                  itemBuilder: (BuildContext context, int index) =>
+                      activeItems[index]['settingItem']),
             ),
-          ),
-        );
-      })
-    );
+          );
+        }));
   }
 }

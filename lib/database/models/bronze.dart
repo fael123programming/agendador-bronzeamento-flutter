@@ -11,38 +11,34 @@ class Bronze {
   final Decimal price;
   final DateTime timestamp;
 
-  Bronze({
-    required this.id,
-    required this.clientId,
-    required this.totalSecs,
-    required this.turnArounds,
-    required this.price,
-    required this.timestamp
-  });
+  Bronze(
+      {required this.id,
+      required this.clientId,
+      required this.totalSecs,
+      required this.turnArounds,
+      required this.price,
+      required this.timestamp});
 
-  Bronze.toSave({
-    required this.clientId,
-    required this.totalSecs,
-    required this.turnArounds,
-    required this.price,
-    required this.timestamp
-  }) {
+  Bronze.toSave(
+      {required this.clientId,
+      required this.totalSecs,
+      required this.turnArounds,
+      required this.price,
+      required this.timestamp}) {
     id = -1;
   }
 
   static Bronze fromMap(Map<String, dynamic> map) {
     try {
       return Bronze(
-        id: map['id'],
-        clientId: map['clientId'],
-        totalSecs: map['totalSecs'],
-        turnArounds: map['turnArounds'],
-        price: Decimal.parse(map['price'].toString()),
-        timestamp: DateTime.parse(map['timestamp'])
-      );
+          id: map['id'],
+          clientId: map['clientId'],
+          totalSecs: map['totalSecs'],
+          turnArounds: map['turnArounds'],
+          price: Decimal.parse(map['price'].toString()),
+          timestamp: DateTime.parse(map['timestamp']));
     } catch (e) {
-      print(map);
-      throw 'Problem my dude';
+      throw FormatException('Invalid bronze data: $e');
     }
   }
 
@@ -84,23 +80,30 @@ class BronzeController extends GetxController {
     bronze.id = id;
     bronzes.add(bronze);
     final ClientController clientController = Get.find();
-    Client client = clientController.clients.where((client) => client.id == bronze.clientId).first;
-    client.bronzes++;
-    if (clientController.sortingMethod.value == SortingMethod.bronzes) {
-      clientController.sort();
+    Client? client = clientController.findById(bronze.clientId);
+    if (client != null) {
+      client.bronzes++;
+      if (clientController.sortingMethod.value == SortingMethod.bronzes) {
+        clientController.sort();
+      }
     }
   }
 
   List<Bronze> findBronzesOfClient(int clientId) {
     try {
-      return bronzes.where((bronze) => bronze.clientId == clientId).toList().reversed.toList();
-    } catch(err) {
+      return bronzes
+          .where((bronze) => bronze.clientId == clientId)
+          .toList()
+          .reversed
+          .toList();
+    } catch (err) {
       return <Bronze>[];
     }
   }
 
   Future<int> deleteBronzesOfYear(int year) async {
-    List<Bronze> bronzesOfYear = bronzes.where((bronze) => bronze.timestamp.year == year).toList();
+    List<Bronze> bronzesOfYear =
+        bronzes.where((bronze) => bronze.timestamp.year == year).toList();
     if (bronzesOfYear.isEmpty) {
       return -1;
     }

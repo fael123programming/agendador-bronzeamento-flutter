@@ -11,7 +11,8 @@ class BackgroundService {
   static const serviceTitle = 'Seu app de bronzeamento está rodando';
   static const serviceBody = 'Coloque uma cliente em uma maca...';
 
-  static final BackgroundService _backgroundService = BackgroundService._internal();
+  static final BackgroundService _backgroundService =
+      BackgroundService._internal();
 
   factory BackgroundService() {
     return _backgroundService;
@@ -54,27 +55,28 @@ class BackgroundService {
       description: 'Service to run the app in the background',
       importance: Importance.high,
     );
-    final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+    final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
+        FlutterLocalNotificationsPlugin();
     await flutterLocalNotificationsPlugin
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(channel);
     await service.configure(
-      androidConfiguration: AndroidConfiguration(
-        onStart: onStart,
-        autoStart: true,
-        isForegroundMode: true,
-        notificationChannelId: notificationChannelId,
-        initialNotificationTitle: serviceTitle,
-        initialNotificationContent: serviceBody,
-        foregroundServiceNotificationId: notificationId,
-      ),
-      iosConfiguration: IosConfiguration()
-    );
+        androidConfiguration: AndroidConfiguration(
+          onStart: onStart,
+          autoStart: true,
+          isForegroundMode: true,
+          notificationChannelId: notificationChannelId,
+          initialNotificationTitle: serviceTitle,
+          initialNotificationContent: serviceBody,
+          foregroundServiceNotificationId: notificationId,
+        ),
+        iosConfiguration: IosConfiguration());
   }
 
   Future<void> kill() async {
-    final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+    final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
+        FlutterLocalNotificationsPlugin();
     await flutterLocalNotificationsPlugin.cancel(notificationId);
   }
 }

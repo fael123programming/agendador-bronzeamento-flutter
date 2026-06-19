@@ -6,7 +6,7 @@ import 'dart:typed_data';
 class ImageInputController extends GetxController {
   // Rx<XFile?> image = Rx<XFile?>(null);
   Rx<Uint8List?> imageData = Rx<Uint8List?>(null);
-  
+
   RxBool picked = false.obs;
 }
 
@@ -20,34 +20,30 @@ class ImageInput extends StatelessWidget {
     final ImageInputController imageController = Get.find();
     return GestureDetector(
       child: Container(
-        margin: const EdgeInsets.symmetric(
-          vertical: 20,
-        ),
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: Colors.grey[200],
-          border: Border.all(width: 1, color: Colors.grey[400]!),
-          shape: BoxShape.circle,
-        ),
-        child: Obx(() => imageController.picked.value && imageController.imageData.value != null
-          ? 
-          FittedBox(
-            fit: BoxFit.cover,
-            child: CircleAvatar(
-              backgroundImage: Image.memory(
-                      imageController.imageData.value!)
-                  .image,
-              radius: 20,
-            ),
-          )
-          :
-          const Icon(
-            Icons.add_a_photo,
-            size: 40,
-          )
-        )
-      ),
+          margin: const EdgeInsets.symmetric(
+            vertical: 20,
+          ),
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: Colors.grey[200],
+            border: Border.all(width: 1, color: Colors.grey[400]!),
+            shape: BoxShape.circle,
+          ),
+          child: Obx(() => imageController.picked.value &&
+                  imageController.imageData.value != null
+              ? FittedBox(
+                  fit: BoxFit.cover,
+                  child: CircleAvatar(
+                    backgroundImage:
+                        Image.memory(imageController.imageData.value!).image,
+                    radius: 20,
+                  ),
+                )
+              : const Icon(
+                  Icons.add_a_photo,
+                  size: 40,
+                ))),
       onTap: () {
         showModalBottomSheet(
           context: context,
@@ -73,7 +69,8 @@ class ImageInput extends StatelessWidget {
                             return;
                           }
                           imageController.picked.value = true;
-                          imageController.imageData.value = await pickedImage.readAsBytes();
+                          imageController.imageData.value =
+                              await pickedImage.readAsBytes();
                           if (!context.mounted) {
                             return;
                           }
@@ -99,7 +96,8 @@ class ImageInput extends StatelessWidget {
                             return;
                           }
                           imageController.picked.value = true;
-                          imageController.imageData.value = await pickedImage.readAsBytes();
+                          imageController.imageData.value =
+                              await pickedImage.readAsBytes();
                           if (!context.mounted) {
                             return;
                           }
@@ -107,20 +105,24 @@ class ImageInput extends StatelessWidget {
                         },
                       ),
                     ),
-                    imageController.picked.value ?
-                      Material(
-                        child: ListTile(
-                          title: const Text(
-                            'Limpar',
-                          ),
-                          trailing: const Icon(Icons.delete, color: Colors.red,),
-                          onTap: () {
-                            imageController.picked.value = false;
-                            imageController.imageData.value = null;
-                            Navigator.pop(context);
-                          },
-                        ),
-                      ) : Container()
+                    imageController.picked.value
+                        ? Material(
+                            child: ListTile(
+                              title: const Text(
+                                'Limpar',
+                              ),
+                              trailing: const Icon(
+                                Icons.delete,
+                                color: Colors.red,
+                              ),
+                              onTap: () {
+                                imageController.picked.value = false;
+                                imageController.imageData.value = null;
+                                Navigator.pop(context);
+                              },
+                            ),
+                          )
+                        : Container()
                   ],
                 ),
               ),

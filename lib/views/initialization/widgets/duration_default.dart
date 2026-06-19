@@ -16,8 +16,10 @@ class DurationDefault extends StatelessWidget {
     final HoursPickerController hoursController = Get.find();
     final SecsPickerController secsController = Get.put(SecsPickerController());
     final MinsPickerController minsController = Get.put(MinsPickerController());
-    minsController.onEditingComplete = () => secsController.focusNode.requestFocus();
-    hoursController.onEditingComplete = () => minsController.focusNode.requestFocus();
+    minsController.onEditingComplete =
+        () => secsController.focusNode.requestFocus();
+    hoursController.onEditingComplete =
+        () => minsController.focusNode.requestFocus();
     hoursController.focusNode.requestFocus();
     secsController.onEditingComplete = () {
       if (hoursController.onChangedValueMayProceed.value) {
@@ -27,48 +29,47 @@ class DurationDefault extends StatelessWidget {
     return GestureDetector(
       onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
       child: SingleChildScrollView(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                margin: EdgeInsets.only(top: height * .05),
-                child: const Text(
-                  'Qual é a duração de cada virada?',
-                  style: TextStyle(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              margin: EdgeInsets.only(top: height * .05),
+              child: const Text(
+                'Qual é a duração de cada virada?',
+                style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
-                    fontFamily: 'DancingScript'
-                  ),
-                ),
+                    fontFamily: 'DancingScript'),
               ),
-              Container(
+            ),
+            Container(
                 margin: const EdgeInsets.only(top: 20),
-                child: const TimePicker()
-              ),
-              Container(
-                margin: const EdgeInsets.only(right: 30),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Obx(() => IconButton(
+                child: const TimePicker()),
+            Container(
+              margin: const EdgeInsets.only(right: 30),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Obx(() => IconButton(
                       onPressed: () {
                         if (hoursController.onChangedValueMayProceed.value) {
                           pageController.nextPage();
                         }
-                      }, 
+                      },
                       icon: Icon(
                         Icons.arrow_circle_right_rounded,
-                        color: hoursController.onChangedValueMayProceed.value ? Colors.pink : Colors.grey,
+                        color: hoursController.onChangedValueMayProceed.value
+                            ? Colors.pink
+                            : Colors.grey,
                         size: 50,
-                      )
-                    ))
-                  ],
-                ),
+                      )))
+                ],
               ),
-              const SizedBox(height: 50)
-            ],
-          ),
+            ),
+            const SizedBox(height: 50)
+          ],
+        ),
       ),
     );
   }

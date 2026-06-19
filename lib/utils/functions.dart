@@ -9,4 +9,3 @@ Widget showDependent(Widget widget, RxBool logic) {
   }
   return Container();
 }
-

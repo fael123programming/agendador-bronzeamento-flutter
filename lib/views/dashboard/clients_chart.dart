@@ -23,12 +23,15 @@ class ClientsChart extends StatelessWidget {
       months.addAll([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     }
     List<int> clientCounts = <int>[];
-    List<Client> yearClients = clientController.clients.where((client) => client.since.year == year).toList();
+    List<Client> yearClients = clientController.clients
+        .where((client) => client.since.year == year)
+        .toList();
     for (int month in months) {
-      int clientCount = yearClients.where((client) => client.since.month == month).length;
+      int clientCount =
+          yearClients.where((client) => client.since.month == month).length;
       clientCounts.add(clientCount);
     }
-    // Sample data to test. 
+    // Sample data to test.
     // List<int> months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     // List<int> clientCounts = [12, 19, 2, 1, 5, 10, 7, 9, 3, 4, 3, 7];
     double height = MediaQuery.of(context).size.height;
@@ -54,84 +57,79 @@ class ClientsChart extends StatelessWidget {
               scale: .8,
               child: LineChart(
                 LineChartData(
-                  lineTouchData: LineTouchData(
-                    handleBuiltInTouches: true,
-                    touchTooltipData: LineTouchTooltipData(
-                      tooltipBgColor: Colors.black.withOpacity(0.8),
-                    ),
-                  ),
-                  gridData: const FlGridData(show: true),
-                  titlesData: FlTitlesData(
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 50,
-                        interval: 1,
-                        getTitlesWidget: (value, meta) => SideTitleWidget(
-                          axisSide: meta.axisSide,
-                          space: 10,
-                          child: RotationTransition(
-                            turns: const AlwaysStoppedAnimation(-0.10),
-                            child: Text(
-                              Validator.getMonthAbbr(value.toInt()), 
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                                color: Colors.black
-                              )
-                            ),
-                          ),
-                        )
+                    lineTouchData: LineTouchData(
+                      handleBuiltInTouches: true,
+                      touchTooltipData: LineTouchTooltipData(
+                        tooltipBgColor: Colors.black.withValues(alpha: 0.8),
                       ),
                     ),
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    leftTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        getTitlesWidget: (value, meta) {
-                          if (clientCounts.contains(value.toInt())) {
-                            return Text(
-                              value.toInt().toString(), 
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.black
-                              ), 
-                              textAlign: TextAlign.center
-                            );
-                          }
-                          return Container();
-                        },
-                        interval: 1,
-                        showTitles: true,
-                        reservedSize: 50,
+                    gridData: const FlGridData(show: true),
+                    titlesData: FlTitlesData(
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 50,
+                            interval: 1,
+                            getTitlesWidget: (value, meta) => SideTitleWidget(
+                                  axisSide: meta.axisSide,
+                                  space: 10,
+                                  child: RotationTransition(
+                                    turns: const AlwaysStoppedAnimation(-0.10),
+                                    child: Text(
+                                        Validator.getMonthAbbr(value.toInt()),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 16,
+                                            color: Colors.black)),
+                                  ),
+                                )),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          getTitlesWidget: (value, meta) {
+                            if (clientCounts.contains(value.toInt())) {
+                              return Text(value.toInt().toString(),
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.black),
+                                  textAlign: TextAlign.center);
+                            }
+                            return Container();
+                          },
+                          interval: 1,
+                          showTitles: true,
+                          reservedSize: 50,
+                        ),
                       ),
                     ),
-                  ),
-                  borderData: FlBorderData(
-                    show: true,
-                    border: const Border(
-                      bottom: BorderSide(color: Colors.black, width: 1),
-                      left: BorderSide(color: Colors.black, width: 1),
-                      right: BorderSide(color: Colors.black, width: 1),
-                      top: BorderSide(color: Colors.black, width: 1),
+                    borderData: FlBorderData(
+                      show: true,
+                      border: const Border(
+                        bottom: BorderSide(color: Colors.black, width: 1),
+                        left: BorderSide(color: Colors.black, width: 1),
+                        right: BorderSide(color: Colors.black, width: 1),
+                        top: BorderSide(color: Colors.black, width: 1),
+                      ),
                     ),
-                  ),
-                  lineBarsData: [
-                    LineChartBarData(
-                      color: Colors.pink,
-                      barWidth: 4,
-                      isStrokeCapRound: true,
-                      dotData: const FlDotData(show: true),
-                      belowBarData: BarAreaData(show: false),
-                      spots: months.map((month) => FlSpot(month.toDouble(), clientCounts[month - 1].toDouble())).toList()
-                    ),
-                  ]
-                ),
+                    lineBarsData: [
+                      LineChartBarData(
+                          color: Colors.pink,
+                          barWidth: 4,
+                          isStrokeCapRound: true,
+                          dotData: const FlDotData(show: true),
+                          belowBarData: BarAreaData(show: false),
+                          spots: months
+                              .map((month) => FlSpot(month.toDouble(),
+                                  clientCounts[month - 1].toDouble()))
+                              .toList()),
+                    ]),
                 duration: const Duration(microseconds: 150),
                 curve: Curves.easeInOut,
               ),

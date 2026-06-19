@@ -49,49 +49,47 @@ class NameInput extends StatelessWidget {
               ),
               Expanded(
                 child: TextFormField(
-                  onChanged: (value) => clientDetailsController.checkValues(),
-                  onTap: () {
-                    if (formController.error.value) {
-                      final PhoneNumberInputController phoneController = Get.find();
-                      String phoneNumber = phoneController.phoneNumber.text;
-                      String name = nameController.name.text;
-                      formController.formKey.currentState?.reset();
-                      formController.error.value = false;
-                      if (formController.component.value != 'name_input') {
-                        nameController.name.text = name;
-                      } else {
-                        phoneController.phoneNumber.text = phoneNumber;
+                    onChanged: (value) => clientDetailsController.checkValues(),
+                    onTap: () {
+                      if (formController.error.value) {
+                        final PhoneNumberInputController phoneController =
+                            Get.find();
+                        String phoneNumber = phoneController.phoneNumber.text;
+                        String name = nameController.name.text;
+                        formController.formKey.currentState?.reset();
+                        formController.error.value = false;
+                        if (formController.component.value != 'name_input') {
+                          nameController.name.text = name;
+                        } else {
+                          phoneController.phoneNumber.text = phoneNumber;
+                        }
+                        formController.component.value = '';
                       }
-                      formController.component.value = '';
-                    }
-                  },
-                  onEditingComplete: nameController.onEditingComplete,
-                  focusNode: nameController.focusNode,
-                  controller: nameController.name,
-                  // autofocus: true,
-                  decoration: const InputDecoration.collapsed(
-                    hintText: 'Nome',
-                    hintStyle: TextStyle(
-                      color: Colors.grey,
-                      fontSize: 12
+                    },
+                    onEditingComplete: nameController.onEditingComplete,
+                    focusNode: nameController.focusNode,
+                    controller: nameController.name,
+                    autofocus: !updatingController.isUpdating,
+                    decoration: const InputDecoration.collapsed(
+                      hintText: 'Nome',
+                      hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
                     ),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        formController.component.value = 'name_input';
+                        return 'O campo de nome deve ser preenchido';
+                      }
+                      Client? client = clientController.findByName(value);
+                      if (client == null) {
+                        return null;
+                      }
+                      if (updatingController.isUpdating &&
+                          client.id == updatingController.clientId) {
+                        return null;
+                      }
                       formController.component.value = 'name_input';
-                      return 'O campo de nome deve ser preenchido';
-                    }
-                    Client? client = clientController.findByName(value);
-                    if (client == null) {
-                      return null;
-                    }
-                    if (updatingController.isUpdating && client.id == updatingController.clientId) {
-                      return null;
-                    }
-                    formController.component.value = 'name_input';
-                    return 'Cliente com esse nome já cadastrado';
-                  }
-                ),
+                      return 'Cliente com esse nome já cadastrado';
+                    }),
               ),
             ],
           ),

@@ -31,10 +31,9 @@ class Settings extends StatelessWidget {
         title: const Text(
           'Ajustes',
           style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            fontFamily: 'DancingScript'
-          ),
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              fontFamily: 'DancingScript'),
         ),
       ),
       body: Center(

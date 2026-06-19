@@ -6,8 +6,6 @@ ThemeData theme = ThemeData(
     onPrimary: Colors.grey,
     secondary: Color.fromARGB(255, 255, 217, 0),
     onSecondary: Colors.cyan,
-    background: Colors.white,
-    onBackground: Colors.grey,
     error: Color(0XFFCD3728),
     onError: Color(0x0fffffff),
     surface: Color(0x0fffffff),

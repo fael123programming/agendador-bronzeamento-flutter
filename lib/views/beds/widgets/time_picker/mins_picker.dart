@@ -18,7 +18,7 @@ class MinsPicker extends StatelessWidget {
     BedDetailsController? bedController;
     try {
       bedController = Get.find<BedDetailsController>();
-    } catch(err) { /** Do nothing*/ }
+    } catch (err) {/** Do nothing*/}
     final HoursPickerController hoursControlller = Get.find();
     final MinsPickerController minsController = Get.find();
     final width = MediaQuery.of(context).size.width;

@@ -45,7 +45,7 @@ class CustomRouter {
         );
       case RoutePaths.splash:
         return MaterialPageRoute(
-          builder: (context) => Splash(),
+          builder: (context) => const Splash(),
           settings: RouteSettings(
             name: RoutePaths.splash,
             arguments: settings.arguments,
@@ -59,7 +59,7 @@ class CustomRouter {
             arguments: settings.arguments,
           ),
         );
-      
+
       default:
         return _errorRoute();
     }
@@ -69,8 +69,9 @@ class CustomRouter {
     switch (settings.name) {
       case RoutePaths.clientDetails:
         Client? client;
-        if (settings.arguments != null) {
-          client = settings.arguments as Client;
+        final arguments = settings.arguments;
+        if (arguments is Client) {
+          client = arguments;
         }
         return MaterialPageRoute(
           builder: (context) => ClientDetails(
@@ -79,7 +80,11 @@ class CustomRouter {
           settings: const RouteSettings(name: RoutePaths.clientDetails),
         );
       case RoutePaths.clientHistory:
-        Client client = settings.arguments as Client;
+        final arguments = settings.arguments;
+        if (arguments is! Client) {
+          return _errorRoute('Cliente não informado para abrir o histórico.');
+        }
+        Client client = arguments;
         return MaterialPageRoute(
           builder: (context) => ClientHistory(
             client: client,
@@ -89,18 +94,16 @@ class CustomRouter {
       case RoutePaths.bedDetails:
         return MaterialPageRoute(
           builder: (context) => const BedDetails(),
-          settings: const RouteSettings(name: RoutePaths.clientDetails),
+          settings: const RouteSettings(name: RoutePaths.bedDetails),
         );
       case RoutePaths.searchClient:
         return MaterialPageRoute(
-          builder: (context) => const SearchClient(),
-          settings: const RouteSettings(name: RoutePaths.searchClient)
-        );
+            builder: (context) => const SearchClient(),
+            settings: const RouteSettings(name: RoutePaths.searchClient));
       case RoutePaths.searchBed:
         return MaterialPageRoute(
-          builder: (context) => const SearchBed(),
-          settings: const RouteSettings(name: RoutePaths.searchBed)
-        );
+            builder: (context) => const SearchBed(),
+            settings: const RouteSettings(name: RoutePaths.searchBed));
       case RoutePaths.defaultValues:
         // Map<dynamic, dynamic>? bedArgs;
         // if (settings.arguments != null) {
@@ -150,7 +153,7 @@ class CustomRouter {
     }
   }
 
-  static Route _errorRoute() {
+  static Route _errorRoute([String message = 'Something went wrong...']) {
     return MaterialPageRoute(
       builder: (_) => Scaffold(
         appBar: AppBar(
@@ -161,7 +164,7 @@ class CustomRouter {
             children: [
               Container(
                 margin: const EdgeInsets.all(50),
-                child: const Text('Something went wrong...'),
+                child: Text(message),
               ),
               Container(
                 margin: const EdgeInsets.all(50),

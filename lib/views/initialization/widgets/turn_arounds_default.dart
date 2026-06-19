@@ -5,7 +5,7 @@ import 'package:get/get.dart';
 
 class TurnAroundsDefault extends StatelessWidget {
   const TurnAroundsDefault({super.key});
-  
+
   @override
   Widget build(BuildContext context) {
     final height = MediaQuery.of(context).size.height;
@@ -16,8 +16,8 @@ class TurnAroundsDefault extends StatelessWidget {
       if (turnController.onChangedValueMayProceed.value) {
         pageController.nextPage();
         // pageController.animateToPage(
-        //   ++pageController.selected.value, 
-        //   duration: const Duration(seconds: 1), 
+        //   ++pageController.selected.value,
+        //   duration: const Duration(seconds: 1),
         //   curve: Curves.easeInOut
         // );
       }
@@ -34,33 +34,32 @@ class TurnAroundsDefault extends StatelessWidget {
               child: const Text(
                 'São quantas viradas em cada bronze?',
                 style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'DancingScript'
-                ),
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'DancingScript'),
               ),
             ),
             Container(
-              margin: const EdgeInsets.only(top: 20),
-              child: const TurnAroundInput()
-            ),
+                margin: const EdgeInsets.only(top: 20),
+                child: const TurnAroundInput()),
             Container(
               margin: const EdgeInsets.only(right: 30),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Obx(() => IconButton(
-                    onPressed: () {
-                      if (turnController.onChangedValueMayProceed.value) {
-                        pageController.nextPage();
-                      }
-                    },
-                    icon: Icon(
-                      Icons.arrow_circle_right_rounded,
-                      color: turnController.onChangedValueMayProceed.value ? Colors.pink : Colors.grey,
-                      size: 50,
-                    )
-                  ))
+                      onPressed: () {
+                        if (turnController.onChangedValueMayProceed.value) {
+                          pageController.nextPage();
+                        }
+                      },
+                      icon: Icon(
+                        Icons.arrow_circle_right_rounded,
+                        color: turnController.onChangedValueMayProceed.value
+                            ? Colors.pink
+                            : Colors.grey,
+                        size: 50,
+                      )))
                 ],
               ),
             ),

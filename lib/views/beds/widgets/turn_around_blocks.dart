@@ -4,7 +4,8 @@ class TurnAroundBlocks extends StatelessWidget {
   final int totalBlocks;
   final int paintedBlocks;
 
-  const TurnAroundBlocks({super.key, required this.totalBlocks, required this.paintedBlocks});
+  const TurnAroundBlocks(
+      {super.key, required this.totalBlocks, required this.paintedBlocks});
 
   @override
   Widget build(BuildContext context) {

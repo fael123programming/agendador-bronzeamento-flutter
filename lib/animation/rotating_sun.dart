@@ -9,16 +9,16 @@ class RotatingSun extends StatefulWidget {
   State<RotatingSun> createState() => _RotatingSunState();
 }
 
-class _RotatingSunState extends State<RotatingSun> with SingleTickerProviderStateMixin {
+class _RotatingSunState extends State<RotatingSun>
+    with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
 
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(seconds: 15),
-      vsync: this
-    )..repeat();
+    _animationController =
+        AnimationController(duration: const Duration(seconds: 15), vsync: this)
+          ..repeat();
   }
 
   @override
@@ -33,7 +33,7 @@ class _RotatingSunState extends State<RotatingSun> with SingleTickerProviderStat
       alignment: Alignment.center,
       turns: _animationController,
       child: Icon(
-        Icons.wb_sunny, 
+        Icons.wb_sunny,
         color: Theme.of(context).colorScheme.primary,
         size: widget.size,
       ),

@@ -14,6 +14,10 @@
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>agendador_bronzeamento</string>
+	<key>NSCameraUsageDescription</key>
+	<string>O Fabi Bronze usa a camera para cadastrar fotos das clientes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>O Fabi Bronze acessa a galeria para selecionar fotos das clientes.</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

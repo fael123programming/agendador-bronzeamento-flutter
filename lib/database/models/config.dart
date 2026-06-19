@@ -6,34 +6,31 @@ class Config {
   int defaultHours, defaultMins, defaultSecs, turnArounds;
   String price;
 
-  Config({
-    required this.id, 
-    required this.defaultHours, 
-    required this.defaultMins, 
-    required this.defaultSecs,
-    required this.turnArounds,
-    required this.price
-  });
+  Config(
+      {required this.id,
+      required this.defaultHours,
+      required this.defaultMins,
+      required this.defaultSecs,
+      required this.turnArounds,
+      required this.price});
 
-  Config.toSave({
-    required this.defaultHours, 
-    required this.defaultMins, 
-    required this.defaultSecs,
-    required this.turnArounds,
-    required this.price
-  }) {
+  Config.toSave(
+      {required this.defaultHours,
+      required this.defaultMins,
+      required this.defaultSecs,
+      required this.turnArounds,
+      required this.price}) {
     id = -1;
   }
 
   static Config fromMap(Map<String, dynamic> map) {
     return Config(
-      id: map['id'],
-      defaultHours: map['defaultHours'],
-      defaultMins: map['defaultMins'],
-      defaultSecs: map['defaultSecs'],
-      turnArounds: map['turnArounds'],
-      price: map['price'].toString()
-    );
+        id: map['id'],
+        defaultHours: map['defaultHours'],
+        defaultMins: map['defaultMins'],
+        defaultSecs: map['defaultSecs'],
+        turnArounds: map['turnArounds'],
+        price: map['price'].toString());
   }
 
   Map<String, Object?> toMap() {
@@ -63,24 +60,29 @@ class Config {
 class ConfigController extends GetxController {
   late Rx<Config> _config;
   bool started = false;
-  final RxBool _firstTimeRunning = false.obs; 
+  final RxBool _firstTimeRunning = false.obs;
 
   bool get firstTimeRunning => _firstTimeRunning.value;
-  
+
   Future<Config> get config async {
     if (started) {
       return _config.value;
     }
     await fetch();
-    started = true;
+    if (!started) {
+      throw StateError('Config is not initialized.');
+    }
     return _config.value;
   }
 
   Future<void> fetch() async {
     try {
       _config = (await DatabaseHelper().selectConfig()).obs;
+      _firstTimeRunning.value = false;
+      started = true;
     } catch (err) {
       _firstTimeRunning.value = true;
+      started = false;
     }
   }
 
@@ -95,13 +97,13 @@ class ConfigController extends GetxController {
     localConfig.defaultHours = hours;
     await DatabaseHelper().updateConfig(localConfig);
   }
-  
+
   Future<void> updateDefaultMins(int mins) async {
     Config localConfig = await config;
     localConfig.defaultMins = mins;
     await DatabaseHelper().updateConfig(localConfig);
   }
-  
+
   Future<void> updateDefaultSecs(int secs) async {
     Config localConfig = await config;
     localConfig.defaultSecs = secs;

@@ -13,8 +13,9 @@ class TabNavigator extends StatelessWidget {
   final GlobalKey<NavigatorState> navigatorKey;
   final BottomNavItem item;
 
-  const TabNavigator({super.key, required this.navigatorKey, required this.item});
-  
+  const TabNavigator(
+      {super.key, required this.navigatorKey, required this.item});
+
   @override
   Widget build(BuildContext context) {
     final routeBuilders = _routeBuilder();
@@ -40,17 +41,15 @@ class TabNavigator extends StatelessWidget {
   _getScreen(BuildContext context, BottomNavItem item) {
     switch (item) {
       case BottomNavItem.beds:
-          return const Beds();
+        return const Beds();
       case BottomNavItem.bronzes:
-          return const Bronzes();
+        return const Bronzes();
       case BottomNavItem.dashboard:
-        return const Dashboard(); 
+        return const Dashboard();
       case BottomNavItem.clients:
         return const Clients();
       case BottomNavItem.config:
         return const Settings();
-      default:
-        return const Scaffold();
     }
   }
 }

@@ -12,7 +12,7 @@ import 'package:get/get.dart';
 
 class PriceDefault extends StatelessWidget {
   const PriceDefault({super.key});
-  
+
   @override
   Widget build(BuildContext context) {
     final height = MediaQuery.of(context).size.height;
@@ -24,15 +24,12 @@ class PriceDefault extends StatelessWidget {
     final PricePickerController priceController = Get.find();
     priceController.onEditingComplete = () async {
       if (priceController.onChangedValueMayProceed.value) {
-        await DatabaseHelper().insertConfig(
-          Config.toSave(
-            defaultHours: int.parse(hoursController.hours.text), 
-            defaultMins: int.parse(minsController.mins.text), 
-            defaultSecs: int.parse(secsController.secs.text), 
-            turnArounds: int.parse(turnController.turnAround.text), 
-            price: priceController.price.text
-          )
-        );
+        await DatabaseHelper().insertConfig(Config.toSave(
+            defaultHours: int.parse(hoursController.hours.text),
+            defaultMins: int.parse(minsController.mins.text),
+            defaultSecs: int.parse(secsController.secs.text),
+            turnArounds: int.parse(turnController.turnAround.text),
+            price: priceController.price.text));
         await configController.fetch();
         Get.delete<SecsPickerController>();
         Get.delete<MinsPickerController>();
@@ -59,52 +56,51 @@ class PriceDefault extends StatelessWidget {
               child: const Text(
                 'Quanto está o seu bronze?',
                 style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'DancingScript'
-                ),
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: 'DancingScript'),
               ),
             ),
             Container(
-              margin: const EdgeInsets.only(top: 20),
-              child: const PricePicker()
-            ),
+                margin: const EdgeInsets.only(top: 20),
+                child: const PricePicker()),
             Container(
               margin: const EdgeInsets.only(right: 30),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Obx(() => IconButton(
-                    onPressed: () async {
-                      if (priceController.onChangedValueMayProceed.value) {
-                        await DatabaseHelper().insertConfig(
-                          Config.toSave(
-                            defaultHours: int.parse(hoursController.hours.text), 
-                            defaultMins: int.parse(minsController.mins.text), 
-                            defaultSecs: int.parse(secsController.secs.text), 
-                            turnArounds: int.parse(turnController.turnAround.text), 
-                            price: priceController.price.text
-                          )
-                        );
-                        await configController.fetch();
-                        Get.delete<SecsPickerController>();
-                        Get.delete<MinsPickerController>();
-                        Get.delete<HoursPickerController>();
-                        Get.delete<PageViewController>();
-                        Get.delete<TurnAroundInputController>();
-                        Get.delete<PricePickerController>();
-                        if (!context.mounted) {
-                          return;
+                      onPressed: () async {
+                        if (priceController.onChangedValueMayProceed.value) {
+                          await DatabaseHelper().insertConfig(Config.toSave(
+                              defaultHours:
+                                  int.parse(hoursController.hours.text),
+                              defaultMins: int.parse(minsController.mins.text),
+                              defaultSecs: int.parse(secsController.secs.text),
+                              turnArounds:
+                                  int.parse(turnController.turnAround.text),
+                              price: priceController.price.text));
+                          await configController.fetch();
+                          Get.delete<SecsPickerController>();
+                          Get.delete<MinsPickerController>();
+                          Get.delete<HoursPickerController>();
+                          Get.delete<PageViewController>();
+                          Get.delete<TurnAroundInputController>();
+                          Get.delete<PricePickerController>();
+                          if (!context.mounted) {
+                            return;
+                          }
+                          Navigator.pushReplacementNamed(
+                              context, RoutePaths.splash);
                         }
-                        Navigator.pushReplacementNamed(context, RoutePaths.splash);
-                      }
-                    }, 
-                    icon: Icon(
-                      Icons.arrow_circle_right,
-                      color: priceController.onChangedValueMayProceed.value ? Colors.pink : Colors.grey,
-                      size: 50,
-                    )
-                  ))
+                      },
+                      icon: Icon(
+                        Icons.arrow_circle_right,
+                        color: priceController.onChangedValueMayProceed.value
+                            ? Colors.pink
+                            : Colors.grey,
+                        size: 50,
+                      )))
                 ],
               ),
             ),

@@ -29,10 +29,11 @@ Future<void> main() async {
   await bronzeController.fetch();
   runApp(
     GetMaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: theme,
-      onGenerateRoute: CustomRouter.onGenerateRoute,
-      initialRoute: configController.firstTimeRunning ? RoutePaths.welcome : RoutePaths.splash
-    ),
+        debugShowCheckedModeBanner: false,
+        theme: theme,
+        onGenerateRoute: CustomRouter.onGenerateRoute,
+        initialRoute: configController.firstTimeRunning
+            ? RoutePaths.welcome
+            : RoutePaths.splash),
   );
 }

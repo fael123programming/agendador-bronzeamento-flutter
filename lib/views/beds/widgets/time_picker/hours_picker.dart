@@ -18,13 +18,16 @@ class HoursPickerController extends GetxController {
     } else {
       final MinsPickerController minsController = Get.find();
       final SecsPickerController secsController = Get.find();
-      if (minsController.mins.text.isEmpty || secsController.secs.text.isEmpty) {
+      if (minsController.mins.text.isEmpty ||
+          secsController.secs.text.isEmpty) {
         mayProceed = false;
       } else {
         try {
-          int hoursInt = int.parse(hours.text), minsInt = int.parse(minsController.mins.text), secsInt = int.parse(secsController.secs.text);
+          int hoursInt = int.parse(hours.text),
+              minsInt = int.parse(minsController.mins.text),
+              secsInt = int.parse(secsController.secs.text);
           mayProceed = hoursInt + minsInt + secsInt > 0;
-        } catch(err) {
+        } catch (err) {
           mayProceed = false;
         }
       }
@@ -41,7 +44,7 @@ class HoursPicker extends StatelessWidget {
     BedDetailsController? bedController;
     try {
       bedController = Get.find<BedDetailsController>();
-    } catch(err) { /** Do nothing */ }
+    } catch (err) {/** Do nothing */}
     final HoursPickerController hoursController = Get.find();
     final width = MediaQuery.of(context).size.width;
     final height = MediaQuery.of(context).size.height;

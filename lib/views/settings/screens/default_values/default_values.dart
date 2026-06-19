@@ -30,10 +30,9 @@ class DefaultValues extends StatelessWidget {
         title: const Text(
           'Valores Padrão',
           style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            fontFamily: 'DancingScript'
-          ),
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              fontFamily: 'DancingScript'),
         ),
       ),
       body: Center(

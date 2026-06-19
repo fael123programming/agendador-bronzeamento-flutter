@@ -16,7 +16,6 @@ class PhoneNumberInputController extends GetxController {
 }
 
 class PhoneNumberInput extends StatelessWidget {
-
   const PhoneNumberInput({
     super.key,
   });
@@ -60,10 +59,7 @@ class PhoneNumberInput extends StatelessWidget {
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration.collapsed(
                     hintText: 'Telefone',
-                    hintStyle: TextStyle(
-                      color: Colors.grey,
-                      fontSize: 12
-                    ),
+                    hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
                   ),
                   inputFormatters: <TextInputFormatter>[
                     BrPhoneNumberFormatter()
@@ -81,7 +77,8 @@ class PhoneNumberInput extends StatelessWidget {
                       String phone = phoneNumberController.phoneNumber.text;
                       formController.formKey.currentState?.reset();
                       formController.error.value = false;
-                      if (formController.component.value != 'phone_number_input') {
+                      if (formController.component.value !=
+                          'phone_number_input') {
                         phoneNumberController.phoneNumber.text = phone;
                       } else {
                         nameController.name.text = name;
@@ -90,7 +87,7 @@ class PhoneNumberInput extends StatelessWidget {
                     }
                   },
                   validator: (value) {
-                    String ? result = Validator.validatePhoneNumber(value);
+                    String? result = Validator.validatePhoneNumber(value);
                     if (result != null) {
                       formController.component.value = 'phone_number_input';
                     }

@@ -18,9 +18,9 @@ bool isValidDuration() {
   }
 }
 
-class TimePicker extends StatelessWidget {  
+class TimePicker extends StatelessWidget {
   const TimePicker({super.key});
-  
+
   final colonBox = const SizedBox(
     child: Text(
       ':',

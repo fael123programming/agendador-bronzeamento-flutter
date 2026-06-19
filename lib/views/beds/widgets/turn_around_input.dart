@@ -12,7 +12,10 @@ class TurnAroundInputController extends GetxController {
   bool isValid() => turnAround.text.isNum && int.parse(turnAround.text) > 0;
 
   void updateOnChangedValueMayProceed(String value) {
-    onChangedValueMayProceed.value = value.isNotEmpty && Validator.isInteger(value) && int.parse(value) > 0 && int.parse(value) < 5;
+    onChangedValueMayProceed.value = value.isNotEmpty &&
+        Validator.isInteger(value) &&
+        int.parse(value) > 0 &&
+        int.parse(value) < 5;
   }
 }
 
@@ -24,7 +27,7 @@ class TurnAroundInput extends StatelessWidget {
     BedDetailsController? bedController;
     try {
       bedController = Get.find<BedDetailsController>();
-    } catch(err) {/** Do nothing */ }
+    } catch (err) {/** Do nothing */}
     final TurnAroundInputController turnAroundController = Get.find();
     final width = MediaQuery.of(context).size.width;
     final height = MediaQuery.of(context).size.height;
@@ -57,11 +60,14 @@ class TurnAroundInput extends StatelessWidget {
                   onChanged: (value) {
                     turnAroundController.updateOnChangedValueMayProceed(value);
                     if (value.isNotEmpty) {
-                      if (!Validator.isInteger(value) || int.parse(value) < 1 || int.parse(value) > 4 && int.parse(value) < 10) {
+                      if (!Validator.isInteger(value) ||
+                          int.parse(value) < 1 ||
+                          int.parse(value) > 4 && int.parse(value) < 10) {
                         turnAroundController.turnAround.text = '';
                       } else {
                         turnAroundController.turnAround.text = value[0];
-                        turnAroundController.updateOnChangedValueMayProceed(turnAroundController.turnAround.text);
+                        turnAroundController.updateOnChangedValueMayProceed(
+                            turnAroundController.turnAround.text);
                       }
                     }
                     if (bedController != null) bedController.checkValues();

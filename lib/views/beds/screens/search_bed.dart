@@ -18,17 +18,15 @@ class SearchBed extends StatelessWidget {
             padding: const EdgeInsets.only(left: 5),
             decoration: const BoxDecoration(
                 color: Color.fromARGB(150, 231, 231, 231),
-                borderRadius: BorderRadius.all(Radius.circular(30))
-            ),
+                borderRadius: BorderRadius.all(Radius.circular(30))),
             child: TextField(
               onChanged: (String s) {
                 filtered.clear();
                 if (s.isNotEmpty) {
-                  filtered.addAll(
-                    bedCardListController.list.where(
-                      (bedCard) => bedCard.bedCardController.client.name.toLowerCase().contains(s.toLowerCase())
-                    )
-                  );
+                  filtered.addAll(bedCardListController.list.where((bedCard) =>
+                      bedCard.bedCardController.client.name
+                          .toLowerCase()
+                          .contains(s.toLowerCase())));
                 }
               },
               autofocus: true,
@@ -46,30 +44,26 @@ class SearchBed extends StatelessWidget {
                 hintText: 'Pesquisar Maca',
                 hintStyle: TextStyle(
                     color: Color.fromARGB(180, 0, 0, 0),
-                    fontWeight: FontWeight.normal
-                ),
+                    fontWeight: FontWeight.normal),
               ),
             ),
           ),
         ),
         body: Obx(() {
-            if (filtered.isEmpty) {
-              return Container();
-            }
-            // Keep the ListView always up-to-date.
-            List<BedCard> localBedList = <BedCard>[];
-            for (final bedCard in filtered.toList()) {
-              if (bedCardListController.list.contains(bedCard)) {
-                localBedList.add(bedCard);
-              }
-            }
-            filtered.value = localBedList;
-            return ListView(
-                padding: const EdgeInsets.only(bottom: 50),
-                children: filtered.toList()
-            );
+          if (filtered.isEmpty) {
+            return Container();
           }
-        )
-    );
+          // Keep the ListView always up-to-date.
+          List<BedCard> localBedList = <BedCard>[];
+          for (final bedCard in filtered.toList()) {
+            if (bedCardListController.list.contains(bedCard)) {
+              localBedList.add(bedCard);
+            }
+          }
+          filtered.value = localBedList;
+          return ListView(
+              padding: const EdgeInsets.only(bottom: 50),
+              children: filtered.toList());
+        }));
   }
 }

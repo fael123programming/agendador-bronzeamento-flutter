@@ -18,7 +18,7 @@ class SecsPicker extends StatelessWidget {
     BedDetailsController? bedController;
     try {
       bedController = Get.find<BedDetailsController>();
-    } catch(err) { /** Do nothing */ }
+    } catch (err) {/** Do nothing */}
     final HoursPickerController hoursController = Get.find();
     final SecsPickerController secsController = Get.find();
     final width = MediaQuery.of(context).size.width;
@@ -38,7 +38,7 @@ class SecsPicker extends StatelessWidget {
             }
             secsController.secs.text = valStr;
             hoursController.updateOnChangedValueMayProceed();
-            if (bedController != null) bedController.checkValues(); 
+            if (bedController != null) bedController.checkValues();
           },
           onEditingComplete: secsController.onEditingComplete,
           focusNode: secsController.focusNode,

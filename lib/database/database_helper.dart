@@ -65,7 +65,7 @@ class DatabaseHelper {
     final path = await getDatabasesPath();
     final finalPath = join(path, 'base_de_dados.db');
     try {
-      final sourceFile = File(dbPath); 
+      final sourceFile = File(dbPath);
       final targetFile = File(finalPath);
       await targetFile.writeAsBytes(await sourceFile.readAsBytes());
       return true;
@@ -75,7 +75,7 @@ class DatabaseHelper {
   }
 
   static const enableForeignKeys = 'PRAGMA foreign_keys = ON;';
-  
+
   static const clientTable = '''
     CREATE TABLE IF NOT EXISTS Client (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -87,7 +87,7 @@ class DatabaseHelper {
       picture BLOB NULL
     );
   ''';
-  
+
   static const bronzeTable = '''
     CREATE TABLE IF NOT EXISTS Bronze (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,7 +112,7 @@ class DatabaseHelper {
     );
   ''';
 
-  Future<int> _insert(String table, Map<String ,dynamic> row) async {
+  Future<int> _insert(String table, Map<String, dynamic> row) async {
     final db = await database;
     return await db.insert(table, row);
   }
@@ -122,34 +122,47 @@ class DatabaseHelper {
     return await db.query(table);
   }
 
-  Future<Map<String, dynamic>> _selectId(String table, int id) async {
+  Future<Map<String, dynamic>?> _selectId(String table, int id) async {
     final db = await database;
-    return (await db.query(table, where: 'id = ?', whereArgs: [id])).first;
+    final rows = await db.query(table, where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) {
+      return null;
+    }
+    return rows.first;
   }
 
-  Future<int> _deleteWhere(String table, String where, List<Object?> whereArgs) async {
+  Future<int> _deleteWhere(
+      String table, String where, List<Object?> whereArgs) async {
     final db = await database;
     return await db.delete(table, where: where, whereArgs: whereArgs);
   }
 
-  Future<int> _updateWhere(String table, Map<String, Object?> values, String where, List<Object?> whereArgs) async {
+  Future<int> _updateWhere(String table, Map<String, Object?> values,
+      String where, List<Object?> whereArgs) async {
     final db = await database;
     return await db.update(table, values, where: where, whereArgs: whereArgs);
   }
 
   Future<int> insertBronze(Bronze bronze) async {
-    Client client = Client.fromMap(await _selectId('Client', bronze.clientId));
+    final clientRow = await _selectId('Client', bronze.clientId);
+    if (clientRow == null) {
+      throw StateError('Client ${bronze.clientId} not found.');
+    }
+    Client client = Client.fromMap(clientRow);
     client.bronzes++;
     await _updateWhere('Client', client.toMap(), 'id = ?', [bronze.clientId]);
     return await _insert('Bronze', bronze.toMap());
   }
 
   Future<int> insertClient(Client client) async {
-    int result = await _insert('Client', client.toMap());
-    if (result == -1) {
-      throw UniqueConstraintException('name');
+    try {
+      return await _insert('Client', client.toMap());
+    } on DatabaseException catch (err) {
+      if (err.toString().toLowerCase().contains('unique')) {
+        throw UniqueConstraintException('name');
+      }
+      rethrow;
     }
-    return result;
   }
 
   Future<List<Bronze>> selectAllBronzes() async {
@@ -164,17 +177,10 @@ class DatabaseHelper {
 
   Future<Config> selectConfig() async {
     List<Map<String, dynamic>> mapList = await _selectAll('Config');
-    // if (mapList.isEmpty) {
-    //   return await insertConfig(Config.toSave(
-    //       defaultHours: 0,
-    //       defaultMins: 0,
-    //       defaultSecs: 1, 
-    //       turnArounds: 1, 
-    //       price: '60.00'
-    //     )
-    //   );
-    // }
-    return Config.fromMap(mapList[0]);
+    if (mapList.isEmpty) {
+      throw StateError('Config table is empty.');
+    }
+    return Config.fromMap(mapList.first);
   }
 
   Future<Config> insertConfig(Config config) async {
@@ -191,7 +197,15 @@ class DatabaseHelper {
   }
 
   Future<int> updateClient(Client client) async {
-    return _updateWhere('Client', client.toMap(), 'id = ?', [client.id]);
+    try {
+      return await _updateWhere(
+          'Client', client.toMap(), 'id = ?', [client.id]);
+    } on DatabaseException catch (err) {
+      if (err.toString().toLowerCase().contains('unique')) {
+        throw UniqueConstraintException('name');
+      }
+      rethrow;
+    }
   }
 
   Future<int> deleteBronzes(List<Bronze> bronzes) async {

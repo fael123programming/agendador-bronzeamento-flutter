@@ -5,10 +5,6 @@ class Loading extends StatelessWidget {
 
   @override
   Widget build(context) {
-    return const Center(
-      child: CircularProgressIndicator(
-        color: Colors.pink
-      )
-    );
+    return const Center(child: CircularProgressIndicator(color: Colors.pink));
   }
 }

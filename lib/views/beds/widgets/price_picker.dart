@@ -25,13 +25,13 @@ class PricePickerController extends GetxController {
 
 class PricePicker extends StatelessWidget {
   const PricePicker({super.key});
-  
+
   @override
   Widget build(context) {
     BedDetailsController? bedController;
     try {
       bedController = Get.find<BedDetailsController>();
-    } catch(err) { /** Do nothing */}
+    } catch (err) {/** Do nothing */}
     final PricePickerController priceController = Get.find();
     final width = MediaQuery.of(context).size.width;
     final height = MediaQuery.of(context).size.height;
@@ -59,28 +59,29 @@ class PricePicker extends StatelessWidget {
               ),
               Expanded(
                 child: TextFormField(
-                    controller: priceController.price,
-                    textAlign: TextAlign.start,
-                    onChanged: (value) {
-                      if (value.isNotEmpty) {
-                        if (!priceController.isValid()) {
-                          priceController.price.text = '';
-                        }
+                  controller: priceController.price,
+                  textAlign: TextAlign.start,
+                  onChanged: (value) {
+                    if (value.isNotEmpty) {
+                      if (!priceController.isValid()) {
+                        priceController.price.text = '';
                       }
-                      priceController.updateOnChangedValueMayProceed();
-                      if (bedController != null) bedController.checkValues();
-                    },
-                    onEditingComplete: priceController.onEditingComplete,
-                    focusNode: priceController.focusNode,
-                    keyboardType: const TextInputType.numberWithOptions(signed: false, decimal: true),
-                    keyboardAppearance: Brightness.light,
-                    decoration: const InputDecoration.collapsed(
-                      hintText: 'Preço',
-                      hintStyle: TextStyle(
-                        color: Colors.grey,
-                      ),
+                    }
+                    priceController.updateOnChangedValueMayProceed();
+                    if (bedController != null) bedController.checkValues();
+                  },
+                  onEditingComplete: priceController.onEditingComplete,
+                  focusNode: priceController.focusNode,
+                  keyboardType: const TextInputType.numberWithOptions(
+                      signed: false, decimal: true),
+                  keyboardAppearance: Brightness.light,
+                  decoration: const InputDecoration.collapsed(
+                    hintText: 'Preço',
+                    hintStyle: TextStyle(
+                      color: Colors.grey,
                     ),
                   ),
+                ),
               ),
             ],
           ),

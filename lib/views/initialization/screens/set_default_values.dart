@@ -25,11 +25,8 @@ class PageViewController extends GetxController {
 
   void nextPage() {
     _selected.value = (_selected.value + 1) % _pages.length;
-    _controller.animateToPage(
-      _selected.value, 
-      duration: const Duration(seconds: 1), 
-      curve: Curves.easeInOut
-    );
+    _controller.animateToPage(_selected.value,
+        duration: const Duration(seconds: 1), curve: Curves.easeInOut);
   }
 
   void toPageByIndex(int pageIndex) {
@@ -44,82 +41,98 @@ class SetDefaultValues extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final PageViewController pageController = Get.put(PageViewController());
-    final HoursPickerController hoursController = Get.put(HoursPickerController());
-    final TurnAroundInputController turnController = Get.put(TurnAroundInputController());
-    final PricePickerController priceController = Get.put(PricePickerController());
+    final HoursPickerController hoursController =
+        Get.put(HoursPickerController());
+    final TurnAroundInputController turnController =
+        Get.put(TurnAroundInputController());
+    final PricePickerController priceController =
+        Get.put(PricePickerController());
     final height = MediaQuery.of(context).size.height;
     final width = MediaQuery.of(context).size.width;
     turnController.turnAround.text = '4';
-    turnController.updateOnChangedValueMayProceed(turnController.turnAround.text);
+    turnController
+        .updateOnChangedValueMayProceed(turnController.turnAround.text);
     return PopScope(
       canPop: false,
       child: Scaffold(
-        body: GestureDetector(
-          onTap: () => FocusManager.instance.primaryFocus!.dispose(),
-          child: PageView(
-            controller: pageController.controller,
-            children: pageController.pages,
-            // onPageChanged: (index) => pageController.toPageByIndex(index)
+          body: GestureDetector(
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: PageView(
+              controller: pageController.controller,
+              children: pageController.pages,
+              // onPageChanged: (index) => pageController.toPageByIndex(index)
+            ),
           ),
-        ),
-        bottomNavigationBar: SizedBox(
-          width: width,
-          height: height * .7,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              BottomNavigationBar(
-                  elevation: 0,
-                  onTap: (index) {
-                    final selected = pageController.selected;
-                    bool mayChange = false;
-                    if (selected != index) {
-                      if (index == 0) {
-                        mayChange = turnController.onChangedValueMayProceed.value;
-                      } else if (index == 1) {
-                        mayChange = hoursController.onChangedValueMayProceed.value;
-                      } else {
-                        mayChange = priceController.onChangedValueMayProceed.value;
+          bottomNavigationBar: SizedBox(
+            width: width,
+            height: height * .7,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                BottomNavigationBar(
+                    elevation: 0,
+                    onTap: (index) {
+                      final selected = pageController.selected;
+                      bool mayChange = false;
+                      if (selected != index) {
+                        if (index == 0) {
+                          mayChange =
+                              turnController.onChangedValueMayProceed.value;
+                        } else if (index == 1) {
+                          mayChange =
+                              hoursController.onChangedValueMayProceed.value;
+                        } else {
+                          mayChange =
+                              priceController.onChangedValueMayProceed.value;
+                        }
                       }
-                    }
-                    if (mayChange) pageController.toPageByIndex(index);
-                  },
-                  items: pageController.pages.map((element) => 
-                    BottomNavigationBarItem(
-                      label: '',
-                      icon: Obx(() => Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.black),
-                          borderRadius: const BorderRadius.all(Radius.circular(30)),
-                          color: pageController.pages.indexOf(element) == pageController.selected ? Colors.pink : Colors.white,
-                        ),
-                        width: pageController.pages.indexOf(element) == pageController.selected ? 12 : 8,
-                        height: pageController.pages.indexOf(element) == pageController.selected ? 12 : 8,
-                    ) )
-                    )
-                  ).toList()
-              ),
-              Container(
-                margin: const EdgeInsets.only(bottom: 15),
-                child: const Column(
-                  children: [
-                    RotatingSun(size: 24),
-                    Text(
-                      'Fabi Bronze',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'DancingScript',
-                        fontWeight: FontWeight.bold
+                      if (mayChange) pageController.toPageByIndex(index);
+                    },
+                    items: pageController.pages
+                        .map((element) => BottomNavigationBarItem(
+                            label: '',
+                            icon: Obx(() => Container(
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border.all(color: Colors.black),
+                                    borderRadius: const BorderRadius.all(
+                                        Radius.circular(30)),
+                                    color:
+                                        pageController.pages.indexOf(element) ==
+                                                pageController.selected
+                                            ? Colors.pink
+                                            : Colors.white,
+                                  ),
+                                  width:
+                                      pageController.pages.indexOf(element) ==
+                                              pageController.selected
+                                          ? 12
+                                          : 8,
+                                  height:
+                                      pageController.pages.indexOf(element) ==
+                                              pageController.selected
+                                          ? 12
+                                          : 8,
+                                ))))
+                        .toList()),
+                Container(
+                  margin: const EdgeInsets.only(bottom: 15),
+                  child: const Column(
+                    children: [
+                      RotatingSun(size: 24),
+                      Text(
+                        'Fabi Bronze',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontFamily: 'DancingScript',
+                            fontWeight: FontWeight.bold),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        )
-      ),
+              ],
+            ),
+          )),
     );
   }
 }

@@ -8,7 +8,8 @@ class ObservationsInputController extends GetxController {
   String? hintText;
   IconData? icon;
 
-  ObservationsInputController({this.onEditingComplete, this.hintText, this.icon});
+  ObservationsInputController(
+      {this.onEditingComplete, this.hintText, this.icon});
 }
 
 class ObservationsInput extends StatelessWidget {
@@ -54,10 +55,7 @@ class ObservationsInput extends StatelessWidget {
               // autofocus: true,
               decoration: InputDecoration.collapsed(
                 hintText: observationsController.hintText,
-                hintStyle: const TextStyle(
-                  color: Colors.grey,
-                  fontSize: 12
-                ),
+                hintStyle: const TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ),
           ),
