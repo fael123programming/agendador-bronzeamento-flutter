@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class SettingItem extends StatelessWidget {
   final String title;
-  final IconData icon;
+  final IconData? icon;
+  final FaIconData? faIcon;
   final void Function() onTap;
   final bool showRightArrow;
 
   const SettingItem(
       {super.key,
       required this.title,
-      required this.icon,
+      this.icon,
+      this.faIcon,
       required this.onTap,
-      this.showRightArrow = true});
+      this.showRightArrow = true})
+      : assert((icon != null) != (faIcon != null));
 
   final Color? tileColor = Colors.pink;
 
@@ -33,10 +37,15 @@ class SettingItem extends StatelessWidget {
             color: Colors.white,
           ),
         ),
-        leading: Icon(
-          icon,
-          color: Colors.white,
-        ),
+        leading: faIcon != null
+            ? FaIcon(
+                faIcon!,
+                color: Colors.white,
+              )
+            : Icon(
+                icon!,
+                color: Colors.white,
+              ),
         trailing: showRightArrow
             ? const Icon(
                 Icons.arrow_right_rounded,

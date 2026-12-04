@@ -16,7 +16,7 @@ class Settings extends StatelessWidget {
       ),
       SettingItem(
         title: 'Base de Dados',
-        icon: FontAwesomeIcons.database,
+        faIcon: FontAwesomeIcons.database,
         onTap: () => Navigator.pushNamed(context, RoutePaths.database),
       ),
       SettingItem(

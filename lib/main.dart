@@ -31,6 +31,7 @@ Future<void> main() async {
     GetMaterialApp(
         debugShowCheckedModeBanner: false,
         theme: theme,
+        themeMode: ThemeMode.light,
         onGenerateRoute: CustomRouter.onGenerateRoute,
         initialRoute: configController.firstTimeRunning
             ? RoutePaths.welcome

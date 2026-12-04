@@ -179,7 +179,7 @@ class ClientHistory extends StatelessWidget {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.center,
                                           children: [
-                                            const Icon(
+                                            const FaIcon(
                                               FontAwesomeIcons.clock,
                                               color: Colors.black,
                                             ),

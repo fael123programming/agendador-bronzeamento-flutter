@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:agendador_bronzeamento/navigator/bottom_nav_item.dart';
 import 'package:agendador_bronzeamento/navigator/tab_navigator.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:move_to_background/move_to_background.dart';
+
+const MethodChannel _backgroundChannel =
+    MethodChannel('com.example.agendador_bronzeamento/background');
 
 class HomeController extends GetxController {
   final pageViewController = PageController();
@@ -136,7 +140,9 @@ class Home extends StatelessWidget {
               if (Get.isOverlaysOpen) {
                 Get.back();
               } else {
-                await MoveToBackground.moveTaskToBack();
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+                  await _backgroundChannel.invokeMethod<void>('moveTaskToBack');
+                }
               }
             });
           }
@@ -179,9 +185,12 @@ class Home extends StatelessWidget {
             ),
           ),
           bottomNavigationBar: BottomNavigationBar(
-            backgroundColor: Theme.of(context).primaryColorLight,
-            selectedItemColor: Theme.of(context).primaryColor,
+            type: BottomNavigationBarType.fixed,
+            backgroundColor: Colors.white,
+            selectedItemColor: Theme.of(context).colorScheme.primary,
             unselectedItemColor: Colors.grey,
+            selectedFontSize: 12,
+            unselectedFontSize: 11,
             currentIndex:
                 BottomNavItem.values.indexOf(homeController.selectedItem.value),
             showSelectedLabels: true,

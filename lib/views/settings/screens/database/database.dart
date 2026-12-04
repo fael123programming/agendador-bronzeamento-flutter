@@ -23,7 +23,7 @@ class Database extends StatelessWidget {
       {
         'settingItem': SettingItem(
           title: 'Importar',
-          icon: FontAwesomeIcons.upload,
+          faIcon: FontAwesomeIcons.upload,
           onTap: () async {
             Get.dialog(
               Column(
@@ -344,7 +344,7 @@ class Database extends StatelessWidget {
       {
         'settingItem': SettingItem(
           title: 'Exportar',
-          icon: FontAwesomeIcons.download,
+          faIcon: FontAwesomeIcons.download,
           showRightArrow: false,
           onTap: () {
             Get.dialog(
@@ -455,7 +455,7 @@ class Database extends StatelessWidget {
           int oldestYear = years.isEmpty ? DateTime.now().year : years[0];
           return SettingItem(
             title: 'Limpar Bronzes',
-            icon: FontAwesomeIcons.trash,
+            faIcon: FontAwesomeIcons.trash,
             showRightArrow: false,
             onTap: () async {
               Get.dialog(

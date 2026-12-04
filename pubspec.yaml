@@ -39,26 +39,25 @@ dependencies:
   get:
   cupertino_icons:
   duration_picker:
-  flutter_local_notifications: ^17.0.0
+  flutter_local_notifications: ^19.0.0
   grouped_list:
-  image_picker:
+  image_picker: ^1.1.2
   nice_buttons:
-  path_provider:
+  path_provider: ^2.1.5
   path: ^1.9.0
   google_fonts:
-  url_launcher:
-  font_awesome_flutter:
+  url_launcher: ^6.3.1
+  font_awesome_flutter: ^11.0.0
   styled_text: ^8.1.0
   # hive_flutter: ^1.1.0
-  sqflite: ^2.3.2
+  sqflite: ^2.4.1
   # get_storage: ^2.1.1
   sqflite_common_ffi:
   fl_chart:
-  share_plus:
-  file_picker:
-  flutter_background_service: ^5.0.5
-  flutter_background_service_android: ^6.2.2
-  move_to_background: ^1.0.2
+  share_plus: ^10.1.4
+  file_picker: ^8.3.7
+  flutter_background_service: ^5.1.0
+  flutter_background_service_android: ^6.3.0
 
 dev_dependencies:
   flutter_launcher_icons:

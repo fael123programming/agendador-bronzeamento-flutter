@@ -1,14 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 ThemeData theme = ThemeData(
+  scaffoldBackgroundColor: Colors.white,
+  canvasColor: Colors.white,
+  appBarTheme: const AppBarThemeData(
+    backgroundColor: Colors.white,
+    foregroundColor: Color(0xFF001514),
+    surfaceTintColor: Colors.transparent,
+    systemOverlayStyle: SystemUiOverlayStyle.dark,
+  ),
+  dialogTheme: const DialogThemeData(
+    backgroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
+  ),
+  bottomSheetTheme: const BottomSheetThemeData(
+    backgroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
+  ),
   colorScheme: const ColorScheme(
     primary: Colors.pink,
     onPrimary: Colors.grey,
     secondary: Color.fromARGB(255, 255, 217, 0),
     onSecondary: Colors.cyan,
     error: Color(0XFFCD3728),
-    onError: Color(0x0fffffff),
-    surface: Color(0x0fffffff),
+    onError: Colors.white,
+    surface: Colors.white,
     onSurface: Color(0xFF001514),
     brightness: Brightness.light,
   ),

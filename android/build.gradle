@@ -1,5 +1,5 @@
 buildscript {
-    ext.kotlin_version = '1.7.10'
+    ext.kotlin_version = '2.2.20'
     repositories {
         google()
         mavenCentral()
@@ -20,6 +20,29 @@ allprojects {
 rootProject.buildDir = '../build'
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
+}
+subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android')) {
+            project.android {
+                if (namespace == null) {
+                    def groupStr = project.group?.toString()
+                    if (groupStr != null && !groupStr.isEmpty()) {
+                        namespace groupStr
+                    } else {
+                        def manifestFile = project.file('src/main/AndroidManifest.xml')
+                        if (manifestFile.exists()) {
+                            def manifestText = manifestFile.getText('UTF-8')
+                            def matcher = (manifestText =~ /package="([^"]+)"/)
+                            if (matcher.find()) {
+                                namespace matcher.group(1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 subprojects {
     project.evaluationDependsOn(':app')
