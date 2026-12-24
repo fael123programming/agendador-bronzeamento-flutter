@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Agendador Bronzeamento</string>
+	<string>Fabi Bronze</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleName</key>
 	<string>agendador_bronzeamento</string>
 	<key>NSCameraUsageDescription</key>
-	<string>O Fabi Bronze usa a camera para cadastrar fotos das clientes.</string>
+	<string>O Fabi Bronze usa a câmera para cadastrar fotos das clientes.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>O Fabi Bronze acessa a galeria para selecionar fotos das clientes.</string>
 	<key>CFBundlePackageType</key>

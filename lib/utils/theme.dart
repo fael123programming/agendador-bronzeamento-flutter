@@ -1,112 +1,103 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-ThemeData theme = ThemeData(
-  scaffoldBackgroundColor: Colors.white,
-  canvasColor: Colors.white,
-  appBarTheme: const AppBarThemeData(
-    backgroundColor: Colors.white,
-    foregroundColor: Color(0xFF001514),
-    surfaceTintColor: Colors.transparent,
-    systemOverlayStyle: SystemUiOverlayStyle.dark,
-  ),
-  dialogTheme: const DialogThemeData(
-    backgroundColor: Colors.white,
-    surfaceTintColor: Colors.transparent,
-  ),
-  bottomSheetTheme: const BottomSheetThemeData(
-    backgroundColor: Colors.white,
-    surfaceTintColor: Colors.transparent,
-  ),
-  colorScheme: const ColorScheme(
-    primary: Colors.pink,
-    onPrimary: Colors.grey,
-    secondary: Color.fromARGB(255, 255, 217, 0),
-    onSecondary: Colors.cyan,
-    error: Color(0XFFCD3728),
-    onError: Colors.white,
-    surface: Colors.white,
-    onSurface: Color(0xFF001514),
-    brightness: Brightness.light,
-  ),
-  textTheme: const TextTheme(
-    displayLarge: TextStyle(
-      fontSize: 96,
-      fontWeight: FontWeight.w300,
-      letterSpacing: -1.5,
-      color: Color(0xFF001514),
+ThemeData bronzeTheme(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final colors =
+      ColorScheme.fromSeed(
+        seedColor: const Color(0xffb83f4a),
+        brightness: brightness,
+        dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+      ).copyWith(
+        primary: dark ? const Color(0xffffb3a9) : const Color(0xffa22d42),
+        onPrimary: dark ? const Color(0xff62001d) : Colors.white,
+        primaryContainer: dark
+            ? const Color(0xff782637)
+            : const Color(0xffffdad5),
+        onPrimaryContainer: dark
+            ? const Color(0xffffdad5)
+            : const Color(0xff77182e),
+        secondaryContainer: dark
+            ? const Color(0xff593720)
+            : const Color(0xffffe4c6),
+        onSecondaryContainer: dark
+            ? const Color(0xffffdebd)
+            : const Color(0xff663714),
+        surface: dark ? const Color(0xff191516) : const Color(0xfffff8f5),
+        surfaceContainerLow: dark ? const Color(0xff282022) : Colors.white,
+        tertiary: dark ? const Color(0xff8ed5c4) : const Color(0xff14695e),
+      );
+  final base = ThemeData(useMaterial3: true, colorScheme: colors);
+  final text = base.textTheme;
+  return base.copyWith(
+    scaffoldBackgroundColor: colors.surface,
+    textTheme: text.copyWith(
+      headlineMedium: text.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.8,
+      ),
+      titleLarge: text.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
+      ),
+      titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
     ),
-    displayMedium: TextStyle(
-      fontSize: 60,
-      fontWeight: FontWeight.w300,
-      letterSpacing: -0.5,
-      color: Color(0xFF001514),
+    appBarTheme: AppBarThemeData(
+      backgroundColor: colors.surface,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: false,
+      titleSpacing: 20,
+      titleTextStyle: text.headlineSmall?.copyWith(
+        fontSize: 23,
+        color: colors.onSurface,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.6,
+      ),
+      systemOverlayStyle: dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
     ),
-    displaySmall: TextStyle(
-      fontSize: 48,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0,
-      color: Color(0xFF001514),
+    cardTheme: CardThemeData(
+      margin: EdgeInsets.zero,
+      color: colors.surfaceContainerLow,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.5)),
+      ),
     ),
-    headlineMedium: TextStyle(
-      fontSize: 34,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0.25,
-      color: Color(0xFF001514),
+    navigationBarTheme: NavigationBarThemeData(
+      indicatorColor: colors.primaryContainer,
+      backgroundColor: colors.surfaceContainerLow,
+      height: 76,
+      elevation: 0,
+      labelTextStyle: WidgetStatePropertyAll(
+        text.labelMedium?.copyWith(fontSize: 12),
+      ),
     ),
-    headlineSmall: TextStyle(
-      fontSize: 24,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0,
-      color: Color(0xFF001514),
+    inputDecorationTheme: InputDecorationThemeData(
+      filled: true,
+      fillColor: colors.surfaceContainerLow,
+      errorMaxLines: 3,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: colors.outlineVariant),
+      ),
     ),
-    titleLarge: TextStyle(
-      fontSize: 20,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.15,
-      color: Color(0xFF001514),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
     ),
-    titleMedium: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.15,
-      color: Color(0xFF001514),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: colors.primary,
+      foregroundColor: colors.onPrimary,
+      elevation: 3,
     ),
-    titleSmall: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.1,
-      color: Color(0xFF001514),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    dividerTheme: DividerThemeData(
+      color: colors.outlineVariant.withValues(alpha: 0.55),
+      space: 1,
     ),
-    bodyLarge: TextStyle(
-      fontSize: 16,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0.5,
-      color: Color(0xFF001514),
-    ),
-    bodyMedium: TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0.25,
-      color: Color(0xFF001514),
-    ),
-    labelLarge: TextStyle(
-      fontSize: 20,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 1.25,
-      color: Color(0xFF001514),
-    ),
-    bodySmall: TextStyle(
-      fontSize: 12,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0.4,
-      color: Color(0xFF001514),
-    ),
-    labelSmall: TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0.5,
-      color: Color(0xFF001514),
-    ),
-  ),
-);
+    bottomSheetTheme: const BottomSheetThemeData(showDragHandle: true),
+  );
+}

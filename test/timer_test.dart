@@ -1,0 +1,255 @@
+import 'package:agendador_bronzeamento/utils/notification_service.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'support.dart';
+
+void main() {
+  setupSqlite();
+  late Fixture f;
+  setUp(() async {
+    f = Fixture();
+    await f.init();
+    await f.clients.save(newClient('Ana'));
+    await f.clients.save(newClient('Bia'));
+  });
+  tearDown(() => f.dispose());
+
+  test(
+    'exibe o tempo inicial, arredonda para cima e encerra no instante exato',
+    () async {
+      await f.timers.start(1, defaults());
+      final s = f.timers.sessions.single;
+      expect(s.remaining(f.time), 10);
+      expect(s.remaining(f.time.add(const Duration(milliseconds: 1))), 10);
+      expect(s.remaining(f.time.add(const Duration(milliseconds: 9999))), 1);
+      expect(s.remaining(f.time.add(const Duration(seconds: 10))), 0);
+      expect(f.alerts.scheduled[s.alarmId]!.deadline, s.deadline);
+      expect(s.deadline!.toLocal().month, 3);
+    },
+  );
+
+  test('suspensão longa sincroniza sem reiniciar ou pular viradas', () async {
+    await f.timers.start(1, defaults());
+    f.timers.didChangeAppLifecycleState(AppLifecycleState.paused);
+    f.time = f.time.add(const Duration(minutes: 45));
+    f.timers.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await f.timers.reconcile();
+    final s = f.timers.sessions.single;
+    expect(s.remaining(f.timers.now.value), 0);
+    expect(s.turn, 1);
+    expect(f.alerts.calls, 1);
+    expect(f.history.bronzes, isEmpty);
+    await f.timers.advance(s);
+    expect(f.timers.sessions.single.remaining(f.time), 10);
+  });
+
+  test(
+    'restaura processo, repara alarme perdido e respeita prazo original',
+    () async {
+      await f.timers.start(1, defaults());
+      final first = f.timers.sessions.single;
+      f.alerts.scheduled.clear();
+      f.time = f.time.add(const Duration(seconds: 6));
+      await f.reopen();
+      final restored = f.timers.sessions.single;
+      expect(restored.remaining(f.time), 4);
+      expect(restored.payload, first.payload);
+      expect(f.alerts.scheduled[first.alarmId]!.deadline, first.deadline);
+      f.time = f.time.add(const Duration(seconds: 10));
+      await f.reopen();
+      expect(f.alerts.calls, 2);
+      await f.timers.respond(first.alarmId, first.payload, first.action);
+      expect(f.timers.sessions.single.turn, 2);
+    },
+  );
+
+  test(
+    'cliques concorrentes no cartão e na notificação avançam e salvam uma única vez',
+    () async {
+      await f.timers.start(1, defaults());
+      for (int turn = 1; turn <= 2; turn++) {
+        final s = f.timers.sessions.single;
+        expect(s.turn, turn);
+        f.time = f.time.add(const Duration(seconds: 10));
+        await Future.wait([
+          f.timers.respond(s.alarmId, s.payload, s.action),
+          f.timers.advance(s),
+          f.timers.advance(s),
+        ]);
+      }
+      expect(f.timers.sessions, isEmpty);
+      expect(await f.db.sessions(), isEmpty);
+      expect(f.alerts.scheduled, isEmpty);
+      expect(f.history.bronzes.single.timestamp.month, 2);
+      expect((await f.db.selectAllBronzes()).single.price, defaults().price);
+      expect(f.clients.findById(1)!.bronzes.value, 1);
+      expect((await f.db.selectAllClients()).first.bronzes.value, 1);
+    },
+  );
+
+  test(
+    'macas independentes, cancelamento, reuso e rejeição de payload antigo',
+    () async {
+      await Future.wait([
+        f.timers.start(1, defaults()),
+        f.timers.start(2, defaults()),
+      ]);
+      final old = f.timers.sessions.first;
+      final other = f.timers.sessions.last;
+      await f.timers.stop(old, discard: true);
+      expect(f.alerts.scheduled.keys, [other.alarmId]);
+      await f.timers.start(1, defaults());
+      final current = f.timers.sessions.first;
+      expect(current.bed, old.bed);
+      expect(current.alarmId, isNot(old.alarmId));
+      await f.timers.respond(current.alarmId, current.payload, current.action);
+      f.time = f.time.add(const Duration(seconds: 11));
+      await f.timers.respond(old.alarmId, old.payload, old.action);
+      await f.timers.respond(current.alarmId, old.payload, current.action);
+      await f.timers.respond(current.alarmId, current.payload, null);
+      await f.timers.respond(current.alarmId, current.payload, 'finish');
+      expect(f.timers.sessions.first, current);
+      expect(f.timers.sessions.last, other);
+    },
+  );
+
+  test(
+    'finalização antecipada é persistida sem alarme, nem dupla contagem',
+    () async {
+      await f.timers.start(1, defaults());
+      final s = f.timers.sessions.single;
+      await Future.wait([
+        f.timers.stop(s, discard: false),
+        f.timers.stop(s, discard: false),
+      ]);
+      await f.reopen();
+      expect(f.alerts.scheduled, isEmpty);
+      expect(f.timers.sessions.single.deadline, isNull);
+      await f.timers.respond(s.alarmId, s.payload, s.action);
+      expect(f.timers.sessions.single.turn, 1);
+      await f.timers.advance(f.timers.sessions.single);
+      expect(f.alerts.scheduled.values.single.turn, 2);
+    },
+  );
+
+  test(
+    'não ocupa maca com permissão negada, dados inválidos ou alarme com erro',
+    () async {
+      f.alerts.denied = true;
+      await expectLater(
+        f.timers.start(1, defaults()),
+        throwsA(isA<AlertProblem>()),
+      );
+      f.alerts.denied = false;
+      for (final bad in [
+        defaults(turns: 0),
+        defaults(turns: 5),
+        defaults(seconds: 0),
+        defaults(seconds: 60),
+      ]) {
+        await expectLater(f.timers.start(1, bad), throwsA(isA<AlertProblem>()));
+      }
+      f.alerts.fail = true;
+      await expectLater(f.timers.start(1, defaults()), throwsStateError);
+      expect(f.alerts.scheduled, isEmpty);
+      expect(f.timers.sessions, isEmpty);
+      expect(await f.db.sessions(), isEmpty);
+    },
+  );
+
+  test('mantém a virada anterior se o segundo alarme falhar', () async {
+    await f.timers.start(1, defaults());
+    final s = f.timers.sessions.single;
+    f.time = f.time.add(const Duration(seconds: 10));
+    f.alerts.fail = true;
+    await expectLater(f.timers.advance(s), throwsStateError);
+    expect(f.timers.sessions.single, s);
+    expect((await f.db.sessions()).single.turn, 1);
+    f.alerts.fail = false;
+    await f.timers.advance(s);
+    expect(f.alerts.scheduled.values.single.turn, 2);
+  });
+
+  test('recupera a permissão sem alterar o instante de término', () async {
+    await f.timers.start(1, defaults());
+    final session = f.timers.sessions.single;
+    f.alerts.scheduled.clear();
+    f.alerts.denied = true;
+    await f.reopen();
+    expect(f.timers.warning.value, 'Sem permissão');
+    expect(f.timers.sessions.single.deadline, session.deadline);
+    f.time = f.time.add(const Duration(seconds: 4));
+    f.alerts.denied = false;
+    await f.timers.reconcile(request: true);
+    expect(f.timers.warning.value, isNull);
+    expect(f.alerts.scheduled.values.single.remaining(f.time), 6);
+  });
+
+  test('remove alarmes órfãos e preserva os de outras macas', () async {
+    await f.timers.start(1, defaults());
+    await f.timers.start(2, defaults());
+    final first = f.timers.sessions.first;
+    final second = f.timers.sessions.last;
+    await f.db.stop(first, discard: true);
+    await f.reopen();
+    expect(f.alerts.scheduled.keys, [second.alarmId]);
+    expect(f.alerts.scheduled.values.single.payload, second.payload);
+  });
+
+  test('a quarta virada e a primeira de outra maca não colidem', () async {
+    await f.timers.start(1, defaults(turns: 4));
+    await f.timers.start(2, defaults());
+    final ids = <int>{f.timers.sessions.last.alarmId};
+    for (var i = 1; i <= 4; i++) {
+      final current = f.timers.sessions.first;
+      expect(current.turn, i);
+      expect(ids.add(current.alarmId), isTrue);
+      f.time = f.time.add(const Duration(seconds: 10));
+      await f.timers.respond(current.alarmId, current.payload, current.action);
+    }
+    expect(f.timers.sessions.single.clientId, 2);
+    expect(f.history.bronzes.single.turnArounds, 4);
+  });
+
+  test(
+    'sessão ativa bloqueia duplicidade e exclusão mesmo após renomear',
+    () async {
+      await f.timers.start(1, defaults());
+      final edited = newClient('Fernanda')..id = 1;
+      await f.clients.save(edited);
+      await expectLater(
+        f.timers.start(1, defaults()),
+        throwsA(isA<AlertProblem>()),
+      );
+      await expectLater(
+        f.clients.delete(edited),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(f.timers.busy(1), true);
+      expect(f.timers.sessions.length, 1);
+    },
+  );
+
+  test(
+    'falha na gravação do histórico não perde maca nem altera contador',
+    () async {
+      await f.timers.start(1, defaults(turns: 1));
+      f.time = f.time.add(const Duration(seconds: 10));
+      final db = await f.db.database;
+      await db.execute(
+        "CREATE TRIGGER fail BEFORE INSERT ON Bronze BEGIN SELECT RAISE(ABORT, 'erro'); END",
+      );
+      await expectLater(
+        f.timers.advance(f.timers.sessions.single),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect((await f.db.sessions()).length, 1);
+      expect(f.timers.sessions.length, 1);
+      expect((await f.db.selectAllClients()).first.bronzes.value, 0);
+      await db.execute('DROP TRIGGER fail');
+      await f.timers.advance(f.timers.sessions.single);
+      expect((await f.db.selectAllBronzes()).length, 1);
+    },
+  );
+}

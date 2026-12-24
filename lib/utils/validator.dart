@@ -11,7 +11,7 @@ class Validator {
     'Set',
     'Out',
     'Nov',
-    'Dez'
+    'Dez',
   ];
 
   static String? validatePhoneNumber(String? phoneNumber) {

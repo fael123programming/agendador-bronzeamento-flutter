@@ -1,89 +1,149 @@
+import 'package:agendador_bronzeamento/database/models/client.dart';
+import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
+import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
+import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:agendador_bronzeamento/database/models/client.dart';
-import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
-import 'package:agendador_bronzeamento/config/route_paths.dart';
-import 'package:agendador_bronzeamento/views/home.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
 
-class Beds extends StatelessWidget {
+class Beds extends StatefulWidget {
   const Beds({super.key});
+  @override
+  State<Beds> createState() => _BedsState();
+}
 
+class _BedsState extends State<Beds> {
+  String? query;
   @override
   Widget build(BuildContext context) {
-    final BedCardListController bedCardListController = Get.find();
-    final HomeController homeController = Get.find();
-    final ClientController clientController = Get.find();
-    return Obx(() => Scaffold(
-          appBar: AppBar(
-            centerTitle: true,
-            title: const Text(
-              'Macas',
-              style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'DancingScript'),
-            ),
-            actions: bedCardListController.list.isNotEmpty
-                ? <Widget>[
-                    IconButton(
-                      onPressed: () =>
-                          Navigator.pushNamed(context, RoutePaths.searchBed),
-                      icon: const Icon(Icons.search),
-                    )
-                  ]
-                : null,
-          ),
-          body: bedCardListController.list.isEmpty
-              ? Center(
-                  child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                      const Icon(Icons.hotel_outlined,
-                          size: 80, color: Colors.pink),
-                      const Text(
-                        'Sem macas',
-                        style: TextStyle(fontSize: 30, color: Colors.pink),
+    final timers = Get.find<TimerController>();
+    final clients = Get.find<ClientController>();
+    final theme = Theme.of(context);
+    void addClient() => openPage(context, const ClientDetails());
+    void start() => openPage(context, const BedDetails());
+
+    return Obx(() {
+      final sessions = timers.sessions.toList();
+      final available = clients.clients.any((c) => !timers.busy(c.id));
+      final hasClients = clients.clients.isNotEmpty;
+      final matches = sessions.where((s) {
+        final name = clients.findById(s.clientId)?.name ?? '';
+        return '$name ${s.bed}'.toLowerCase().contains(query ?? '');
+      }).toList();
+      return Scaffold(
+        appBar: AppBar(
+          title: query == null
+              ? const Text('Macas')
+              : TextField(
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'Nome ou número',
+                    isDense: true,
+                  ),
+                  onChanged: (text) =>
+                      setState(() => query = text.trim().toLowerCase()),
+                ),
+          actions: [
+            if (sessions.isNotEmpty || query != null)
+              IconButton(
+                tooltip: query == null ? 'Buscar maca' : 'Fechar busca',
+                onPressed: () =>
+                    setState(() => query = query == null ? '' : null),
+                icon: Icon(query == null ? Icons.search_rounded : Icons.close),
+              ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: Content(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
+            children: [
+              if (query == null)
+                Obx(() {
+                  final now = timers.now.value;
+                  final done = sessions
+                      .where((s) => s.remaining(now) == 0)
+                      .length;
+                  return SunPanel(
+                    label: 'FABI BRONZE',
+                    title: sessions.isEmpty
+                        ? 'Seu estúdio'
+                        : '${sessions.length} ${sessions.length == 1 ? "maca" : "macas"}',
+                    subtitle: sessions.isEmpty
+                        ? 'Tudo pronto para começar.'
+                        : '${sessions.length - done} em andamento  •  $done em espera',
+                  );
+                }),
+              if (timers.warning.value != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Card(
+                    color: theme.colorScheme.errorContainer,
+                    child: ListTile(
+                      leading: const Icon(Icons.notifications_off_outlined),
+                      title: Text(
+                        timers.warning.value!,
+                        style: TextStyle(
+                          color: theme.colorScheme.onErrorContainer,
+                        ),
                       ),
-                      clientController.clients.isEmpty
-                          ? Container(
-                              margin: const EdgeInsets.only(top: 50),
-                              child: TextButton(
-                                child: const Text(
-                                  'Comece adicionando uma nova cliente!',
-                                  style: TextStyle(
-                                      fontSize: 30,
-                                      color: Colors.black,
-                                      decoration: TextDecoration.underline,
-                                      fontFamily: 'DancingScript',
-                                      fontWeight: FontWeight.bold),
-                                  textAlign: TextAlign.center,
-                                ),
-                                onPressed: () {
-                                  homeController.goToClients();
-                                  Get.to(const ClientDetails(),
-                                      curve: Curves.easeInOut,
-                                      duration: const Duration(seconds: 1),
-                                      opaque: true);
-                                },
-                              ),
-                            )
-                          : Container()
-                    ]))
-              : ListView(
-                  padding: const EdgeInsets.only(bottom: 50),
-                  children: bedCardListController.list),
-          floatingActionButton: clientController.clients.isNotEmpty
-              ? FloatingActionButton(
-                  onPressed: () =>
-                      Navigator.pushNamed(context, RoutePaths.bedDetails),
-                  foregroundColor: Colors.white,
-                  backgroundColor: Colors.pink,
-                  heroTag: 'Adicionar maca',
-                  tooltip: 'Adicionar maca',
-                  child: const Icon(Icons.add),
+                      trailing: IconButton(
+                        tooltip: 'Verificar alertas',
+                        onPressed: () =>
+                            timers.reconcile(request: true, rearm: true),
+                        icon: const Icon(Icons.refresh),
+                      ),
+                    ),
+                  ),
+                ),
+              if (sessions.isEmpty && query == null)
+                EmptyView(
+                  hasClients
+                      ? Icons.timer_outlined
+                      : Icons.person_add_alt_1_outlined,
+                  hasClients
+                      ? 'Nenhuma maca em uso'
+                      : 'Cadastre sua primeira cliente',
+                  hasClients
+                      ? 'Escolha uma cliente para iniciar o temporizador.'
+                      : 'Depois, você poderá iniciar uma maca e acompanhar cada virada.',
+                  action: FilledButton.icon(
+                    onPressed: hasClients ? start : addClient,
+                    icon: const Icon(Icons.add),
+                    label: Text(hasClients ? 'Nova maca' : 'Nova cliente'),
+                  ),
                 )
-              : null,
-        ));
+              else if (matches.isEmpty)
+                const EmptyView(
+                  Icons.search_off_rounded,
+                  'Nenhuma maca encontrada',
+                  'Tente outro nome ou número.',
+                )
+              else ...[
+                const SizedBox(height: 20),
+                for (final s in matches)
+                  Padding(
+                    key: ValueKey(s.id),
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: BedCard(
+                      session: s,
+                      client: clients.findById(s.clientId)!,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        floatingActionButton: sessions.isEmpty
+            ? null
+            : FloatingActionButton.extended(
+                heroTag: 'macas',
+                onPressed: available ? start : addClient,
+                icon: const Icon(Icons.add),
+                label: Text(available ? 'Nova maca' : 'Nova cliente'),
+              ),
+      );
+    });
   }
 }

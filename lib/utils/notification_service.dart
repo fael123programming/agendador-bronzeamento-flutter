@@ -1,122 +1,214 @@
-import 'package:agendador_bronzeamento/database/models/bronze.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
-import 'package:decimal/decimal.dart';
+import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:get/get.dart';
+import 'package:timezone/timezone.dart' as tz;
 
-class NotificationService {
-  static final NotificationService _notificationService =
-      NotificationService._internal();
+class AlertProblem implements Exception {
+  const AlertProblem(this.message);
+  final String message;
+}
 
-  final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-      FlutterLocalNotificationsPlugin();
+abstract interface class Alerts {
+  Future<void> check({required bool request});
+  Future<void> schedule(Session session);
+  Future<void> cancel(int id);
+  Future<Map<int, String?>> pending();
+}
 
-  factory NotificationService() {
-    return _notificationService;
+class NotificationService implements Alerts {
+  static const _channel = AndroidNotificationChannel(
+    'viradas_v1',
+    'Temporizadores das macas',
+    description: 'Fim de cada virada e do bronze',
+    importance: Importance.max,
+    audioAttributesUsage: AudioAttributesUsage.alarm,
+  );
+  final _plugin = FlutterLocalNotificationsPlugin();
+  bool _initialized = false;
+  late void Function(NotificationResponse) _onTap;
+
+  AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
+  IOSFlutterLocalNotificationsPlugin? get _ios => _plugin
+      .resolvePlatformSpecificImplementation<
+        IOSFlutterLocalNotificationsPlugin
+      >();
+
+  Future<NotificationResponse?> init(
+    void Function(NotificationResponse) onTap,
+  ) async {
+    _onTap = onTap;
+    await _initialize();
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    return launch?.didNotificationLaunchApp == true
+        ? launch?.notificationResponse
+        : null;
   }
 
-  // Future<void> Function()? onActionTapped;
-
-  NotificationService._internal();
-
-  BedCard? _findBedCardByNotificationId(
-    BedCardListController listController,
-    int? id,
-  ) {
-    if (id == null) {
-      return null;
-    }
-    for (final bedCard in listController.list) {
-      if (bedCard.bedCardController.bedNumber == id) {
-        return bedCard;
-      }
-    }
-    return null;
-  }
-
-  Future<void> receivedNotificationResponse(
-      NotificationResponse response) async {
-    String? payload = response.payload;
-    // Use the content of the payload (which is the body of the notification)
-    // to realize what action should be performed: deletion of the card or next turn around.
-    if (payload != null) {
-      String lowercased = payload.toLowerCase();
-      if (lowercased.contains('bronze') && lowercased.contains('finalizado')) {
-        final BedCardListController listController = Get.find();
-        final BronzeController bronzeController = Get.find();
-        final bedCard =
-            _findBedCardByNotificationId(listController, response.id);
-        if (bedCard == null) {
-          return;
-        }
-        listController.list.remove(bedCard);
-        await bronzeController.insert(Bronze.toSave(
-            clientId: bedCard.bedCardController.client.id,
-            totalSecs: bedCard.bedCardController.totalSecs,
-            turnArounds: bedCard.bedCardController.turnArounds,
-            price: Decimal.parse(bedCard.bedCardController.price),
-            timestamp: bedCard.bedCardController.timestamp));
-      } else if (lowercased.contains('virada') &&
-          lowercased.contains('finalizada')) {
-        final BedCardListController listController = Get.find();
-        final bedCard =
-            _findBedCardByNotificationId(listController, response.id);
-        if (bedCard == null) {
-          return;
-        }
-        bedCard.bedCardController.startTimer();
-      }
-    }
-  }
-
-  Future<void> init() async {
-    const AndroidInitializationSettings initializationSettingsAndroid =
-        AndroidInitializationSettings('ic_bg_service_small');
-    const DarwinInitializationSettings initializationSettingsIOS =
-        DarwinInitializationSettings(
-      requestSoundPermission: false,
-      requestBadgePermission: false,
-      requestAlertPermission: false,
+  Future<void> _initialize() async {
+    if (_initialized) return;
+    DarwinNotificationCategory category(String action, String title) =>
+        DarwinNotificationCategory(
+          action,
+          actions: [
+            DarwinNotificationAction.plain(
+              action,
+              title,
+              options: {DarwinNotificationActionOption.foreground},
+            ),
+          ],
+        );
+    final ready = await _plugin.initialize(
+      InitializationSettings(
+        android: const AndroidInitializationSettings('ic_stat_wb_sunny'),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+          notificationCategories: [
+            category('next', 'Próxima virada'),
+            category('finish', 'Salvar bronze'),
+          ],
+        ),
+      ),
+      onDidReceiveNotificationResponse: _onTap,
     );
-    const InitializationSettings initializationSettings =
-        InitializationSettings(
-            android: initializationSettingsAndroid,
-            iOS: initializationSettingsIOS,
-            macOS: null);
-    await flutterLocalNotificationsPlugin.initialize(initializationSettings,
-        onDidReceiveNotificationResponse: (response) =>
-            (() async => await receivedNotificationResponse(response))());
-    await flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    // No iOS, initialize retorna false quando a solicitação fica para o início da maca.
+    if (_android != null && ready != true) {
+      throw const AlertProblem(
+        'O sistema não conseguiu iniciar os alertas das macas.',
+      );
+    }
+    await _android?.createNotificationChannel(_channel);
+    _initialized = true;
   }
 
-  Future<void> showNotification(
-      {required int id,
-      required String title,
-      required String body,
-      required String actionTitle}) async {
-    // this.onActionTapped = onActionTapped;
-    // await init();
-    AndroidNotificationDetails androidPlatformChannelSpecifics =
-        AndroidNotificationDetails('Main', 'Main Channel',
-            channelDescription: 'The main channel to show local notifications',
-            importance: Importance.high,
-            priority: Priority.high,
-            actions: [
-          AndroidNotificationAction('Notification Action', actionTitle,
-              showsUserInterface: true)
-        ]);
-    NotificationDetails platformChannelSpecifics =
-        NotificationDetails(android: androidPlatformChannelSpecifics);
-    await flutterLocalNotificationsPlugin
-        .show(id, title, body, platformChannelSpecifics, payload: body);
+  @override
+  Future<void> check({required bool request}) async {
+    await _initialize();
+    const denied = AlertProblem(
+      'Ative as notificações com som para o Fabi Bronze nos ajustes do celular.',
+    );
+    final android = _android;
+    if (android != null) {
+      if (await android.areNotificationsEnabled() != true &&
+          (!request ||
+              await android.requestNotificationsPermission() != true)) {
+        throw denied;
+      }
+      final channels = await android.getNotificationChannels();
+      if (channels != null &&
+          channels.any(
+            (c) =>
+                c.id == _channel.id &&
+                (!c.playSound ||
+                    c.importance.value < Importance.defaultImportance.value),
+          )) {
+        throw const AlertProblem(
+          'Ative o som do canal “Temporizadores das macas” nas notificações do Fabi Bronze.',
+        );
+      }
+      if (await android.canScheduleExactNotifications() != true &&
+          (!request || await android.requestExactAlarmsPermission() != true)) {
+        throw const AlertProblem(
+          'Permita “Alarmes e lembretes” para o Fabi Bronze nos ajustes do Android.',
+        );
+      }
+      return;
+    }
+    final ios = _ios;
+    if (ios == null) {
+      throw const AlertProblem('Os alertas das macas exigem Android ou iOS.');
+    }
+    if (request) await ios.requestPermissions(alert: true, sound: true);
+    final settings = await ios.checkPermissions();
+    if (settings == null ||
+        !settings.isEnabled ||
+        !settings.isSoundEnabled ||
+        !settings.isAlertEnabled) {
+      throw denied;
+    }
   }
 
-  Future<void> cancelNotification(int id) async {
-    try {
-      await flutterLocalNotificationsPlugin.cancel(id);
-    } catch (err) {/** Nothing to do.*/}
+  @override
+  Future<void> schedule(Session session) async {
+    final ios = _ios != null;
+    if (ios) {
+      final alarms = await pending();
+      if (alarms.length >= 64 && !alarms.containsKey(session.alarmId)) {
+        throw const AlertProblem(
+          'O iPhone atingiu o limite de alertas agendados.',
+        );
+      }
+    }
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channel.id,
+        _channel.name,
+        channelDescription: _channel.description,
+        importance: _channel.importance,
+        priority: Priority.max,
+        category: AndroidNotificationCategory.alarm,
+        visibility: NotificationVisibility.public,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        actions: [
+          AndroidNotificationAction(
+            session.action,
+            session.actionLabel,
+            showsUserInterface: true,
+          ),
+        ],
+      ),
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentSound: true,
+        presentBanner: true,
+        presentList: true,
+        categoryIdentifier: session.action,
+      ),
+    );
+    final title =
+        'Maca ${session.bed} • ${session.last ? "Fim do bronze" : "Hora de virar"}';
+    final body = 'Virada ${session.turn} de ${session.turns} concluída.';
+    var end = session.deadline!.toUtc();
+    // UNCalendarNotificationTrigger descarta as frações de segundo.
+    if (ios) {
+      end = DateTime.fromMillisecondsSinceEpoch(
+        ((end.millisecondsSinceEpoch + 999) ~/ 1000) * 1000,
+        isUtc: true,
+      );
+    }
+    if (!end.isAfter(DateTime.now())) {
+      await _plugin.show(
+        session.alarmId,
+        title,
+        body,
+        details,
+        payload: session.payload,
+      );
+      return;
+    }
+    await _plugin.zonedSchedule(
+      session.alarmId,
+      title,
+      body,
+      tz.TZDateTime.from(end, tz.UTC),
+      details,
+      androidScheduleMode: AndroidScheduleMode.alarmClock,
+      payload: session.payload,
+    );
   }
+
+  @override
+  Future<Map<int, String?>> pending() async {
+    await _initialize();
+    return {
+      for (final notification in await _plugin.pendingNotificationRequests())
+        notification.id: notification.payload,
+    };
+  }
+
+  @override
+  Future<void> cancel(int id) => _plugin.cancel(id);
 }

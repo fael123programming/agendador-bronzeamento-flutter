@@ -1,49 +1,33 @@
-import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-Future<void> _launchExternal(Uri uri, String errorMessage) async {
+Future<bool> _launchExternal(Uri uri) async {
   try {
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched) {
-      Get.snackbar('Não foi possível abrir', errorMessage);
-    }
+    return await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (_) {
-    Get.snackbar('Não foi possível abrir', errorMessage);
+    return false;
   }
 }
 
-Future<void> sendWppMessage(String clientName, String phoneNumber) async {
-  int hour = DateTime.now().hour;
-  String hourTxt;
-  if (hour < 12) {
-    hourTxt = 'Bom dia';
-  } else if (hour < 18) {
-    hourTxt = 'Boa tarde';
-  } else {
-    hourTxt = 'Boa noite';
-  }
-  final localPhone = phoneNumber.replaceAll(RegExp(r'[^\d]'), '');
-  final message = 'Olá, $clientName! $hourTxt!';
-  final url = Uri.parse(
-    'https://wa.me/$localPhone/?text=${Uri.encodeComponent(message)}',
-  );
-  await _launchExternal(
-    url,
-    'Verifique se há um aplicativo compatível instalado.',
-  );
+Uri whatsappUri(String name, String phone, int hour) {
+  final greeting = hour < 12
+      ? 'Bom dia'
+      : hour < 18
+      ? 'Boa tarde'
+      : 'Boa noite';
+  final localPhone = phone.replaceAll(RegExp(r'\D'), '');
+  return Uri.https('wa.me', '/55$localPhone', {
+    'text': 'Olá, $name! $greeting!',
+  });
 }
 
-Future<void> sendMail(String subject, String body) async {
-  final url = Uri(
+Future<bool> sendWppMessage(String clientName, String phoneNumber) =>
+    _launchExternal(whatsappUri(clientName, phoneNumber, DateTime.now().hour));
+
+const supportEmail = 'rafaelfonseca1020@gmail.com';
+Future<bool> sendMail() => _launchExternal(
+  Uri(
     scheme: 'mailto',
-    path: 'rafaelfonseca1020@gmail.com',
-    queryParameters: {
-      'subject': subject,
-      'body': body,
-    },
-  );
-  await _launchExternal(
-    url,
-    'Verifique se há um aplicativo de e-mail configurado.',
-  );
-}
+    path: supportEmail,
+    query: 'subject=${Uri.encodeComponent("Suporte para Fabi Bronze")}',
+  ),
+);

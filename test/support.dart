@@ -1,0 +1,91 @@
+import 'dart:io';
+import 'package:agendador_bronzeamento/database/database_helper.dart';
+import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/client.dart';
+import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/timers/session.dart';
+import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/utils/notification_service.dart';
+import 'package:agendador_bronzeamento/views/home.dart';
+import 'package:decimal/decimal.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class FakeAlerts implements Alerts {
+  final scheduled = <int, Session>{};
+  bool denied = false, fail = false;
+  int calls = 0;
+  @override
+  Future<void> check({required bool request}) async {
+    if (denied) throw const AlertProblem('Sem permissão');
+  }
+
+  @override
+  Future<void> schedule(Session session) async {
+    calls++;
+    scheduled[session.alarmId] = session;
+    if (fail) throw StateError('Falha de agendamento');
+  }
+
+  @override
+  Future<Map<int, String?>> pending() async => {
+    for (final s in scheduled.values) s.alarmId: s.payload,
+  };
+  @override
+  Future<void> cancel(int id) async {
+    scheduled.remove(id);
+  }
+}
+
+Config defaults({int turns = 2, int seconds = 10}) => Config(
+  defaultHours: 0,
+  defaultMins: 0,
+  defaultSecs: seconds,
+  turnArounds: turns,
+  price: Decimal.parse('59.90'),
+);
+
+Client newClient(String name) =>
+    Client.toSave(name: name, phoneNumber: '(11) 91234-5678');
+
+class Fixture {
+  final alerts = FakeAlerts();
+  final db = DatabaseHelper();
+  final clients = Get.put(ClientController());
+  final history = Get.put(BronzeController());
+  final config = Get.put(ConfigController());
+  DateTime time = DateTime(2026, 2, 28, 23, 59, 55);
+  late TimerController timers;
+  late Directory dir;
+
+  TimerController register() =>
+      Get.put(TimerController(alerts, history, clock: () => time));
+
+  Future<void> init() async {
+    Get.put(HomeController());
+    dir = await Directory.systemTemp.createTemp('bronze_tests');
+    await databaseFactory.setDatabasesPath(dir.path);
+    timers = register();
+  }
+
+  Future<void> reopen() async {
+    await Get.delete<TimerController>();
+    await db.close();
+    timers = register();
+    await timers.restore();
+  }
+
+  Future<void> dispose() async {
+    await Get.delete<TimerController>();
+    Get.reset();
+    await db.close();
+    await dir.delete(recursive: true);
+  }
+}
+
+void setupSqlite() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfiNoIsolate;
+}

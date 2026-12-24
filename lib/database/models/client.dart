@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
 import 'package:get/get.dart';
 
 class Client {
@@ -14,20 +13,22 @@ class Client {
   String? observations;
   Uint8List? picture;
 
-  Client(
-      {required this.id,
-      required this.name,
-      required this.phoneNumber,
-      required this.since,
-      required this.bronzes,
-      this.observations,
-      this.picture});
+  Client({
+    required this.id,
+    required this.name,
+    required this.phoneNumber,
+    required this.since,
+    required this.bronzes,
+    this.observations,
+    this.picture,
+  });
 
-  Client.toSave(
-      {required this.name,
-      required this.phoneNumber,
-      this.observations,
-      this.picture}) {
+  Client.toSave({
+    required this.name,
+    required this.phoneNumber,
+    this.observations,
+    this.picture,
+  }) {
     id = -1;
     since = DateTime.now();
     bronzes = 0.obs;
@@ -35,13 +36,14 @@ class Client {
 
   static Client fromMap(Map<String, dynamic> map) {
     return Client(
-        id: map['id'],
-        name: map['name'],
-        phoneNumber: map['phoneNumber'],
-        since: DateTime.parse(map['since']),
-        bronzes: int.parse(map['bronzes'].toString()).obs,
-        observations: map['observations'],
-        picture: map['picture']);
+      id: map['id'],
+      name: map['name'],
+      phoneNumber: map['phoneNumber'],
+      since: DateTime.parse(map['since']),
+      bronzes: int.parse(map['bronzes'].toString()).obs,
+      observations: map['observations'],
+      picture: map['picture'],
+    );
   }
 
   Map<String, Object?> toMap() {
@@ -51,7 +53,7 @@ class Client {
       'since': since.toString(),
       'bronzes': bronzes.value,
       'observations': observations,
-      'picture': picture
+      'picture': picture,
     };
   }
 
@@ -77,11 +79,7 @@ enum Order {
   const Order({required this.factor});
 }
 
-enum SortingMethod {
-  name,
-  since,
-  bronzes;
-}
+enum SortingMethod { name, since, bronzes }
 
 class ClientController extends GetxController {
   RxList<Client> clients = <Client>[].obs;
@@ -89,18 +87,25 @@ class ClientController extends GetxController {
   Rx<Order> order = Order.increasing.obs;
 
   void sortByName({Order order = Order.increasing}) {
-    clients.sort((client1, client2) =>
-        client1.name.compareTo(client2.name) * order.factor);
+    clients.sort(
+      (client1, client2) =>
+          client1.name.toLowerCase().compareTo(client2.name.toLowerCase()) *
+          order.factor,
+    );
   }
 
   void sortBySince({Order order = Order.increasing}) {
-    clients.sort((client1, client2) =>
-        client1.since.compareTo(client2.since) * order.factor);
+    clients.sort(
+      (client1, client2) =>
+          client1.since.compareTo(client2.since) * order.factor,
+    );
   }
 
   void sortByBronzes({Order order = Order.increasing}) {
-    clients.sort((client1, client2) =>
-        client1.bronzes.value.compareTo(client2.bronzes.value) * order.factor);
+    clients.sort(
+      (client1, client2) =>
+          client1.bronzes.value.compareTo(client2.bronzes.value) * order.factor,
+    );
   }
 
   Future<void> fetch() async {
@@ -108,10 +113,15 @@ class ClientController extends GetxController {
     sort();
   }
 
-  Future<void> insert(Client client) async {
-    int id = await DatabaseHelper().insertClient(client);
-    client.id = id;
-    clients.add(client);
+  Future<void> save(Client client) async {
+    client.id = await DatabaseHelper().saveClient(client);
+    final old = findById(client.id);
+    if (old == null) {
+      clients.add(client);
+    } else {
+      client.bronzes = old.bronzes;
+      clients[clients.indexOf(old)] = client;
+    }
     sort();
   }
 
@@ -119,8 +129,9 @@ class ClientController extends GetxController {
     await DatabaseHelper().deleteClient(client);
     clients.remove(client);
     final BronzeController bronzeController = Get.find();
-    bronzeController.bronzes
-        .removeWhere((bronze) => bronze.clientId == client.id);
+    bronzeController.bronzes.removeWhere(
+      (bronze) => bronze.clientId == client.id,
+    );
   }
 
   Client? findById(int id) {
@@ -130,44 +141,6 @@ class ClientController extends GetxController {
       }
     }
     return null;
-  }
-
-  Client? findByName(String name) {
-    for (final client in clients) {
-      if (client.name.toLowerCase() == name.toLowerCase()) {
-        return client;
-      }
-    }
-    return null;
-  }
-
-  String? getRealName(List<Client> clients, String name) {
-    Iterable<Client> found = clients.toList().where(
-          (client) => client.name.toLowerCase() == name.toLowerCase(),
-        );
-    if (found.isEmpty) {
-      return null;
-    }
-    return found.first.name;
-  }
-
-  List<Client> getIdle() {
-    final BedCardListController bedCardListController = Get.find();
-    List<String> busy = bedCardListController.list
-        .map((bedCard) => bedCard.bedCardController.client.name.toLowerCase())
-        .toList();
-    List<Client> resultList = clients
-        .where((client) => !busy.contains(client.name.toLowerCase()))
-        .toList();
-    return resultList;
-  }
-
-  Future<void> doUpdate(Client client) async {
-    await DatabaseHelper().updateClient(client);
-    Client? foundClient = findById(client.id);
-    clients.remove(foundClient);
-    clients.add(client);
-    sort();
   }
 
   void sort() {

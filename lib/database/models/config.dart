@@ -1,118 +1,55 @@
 import 'package:agendador_bronzeamento/database/database_helper.dart';
+import 'package:decimal/decimal.dart';
 import 'package:get/get.dart';
 
 class Config {
-  late int id;
-  int defaultHours, defaultMins, defaultSecs, turnArounds;
-  String price;
+  final int defaultHours, defaultMins, defaultSecs, turnArounds;
+  final Decimal price;
+  const Config({
+    required this.defaultHours,
+    required this.defaultMins,
+    required this.defaultSecs,
+    required this.turnArounds,
+    required this.price,
+  });
 
-  Config(
-      {required this.id,
-      required this.defaultHours,
-      required this.defaultMins,
-      required this.defaultSecs,
-      required this.turnArounds,
-      required this.price});
+  int get seconds => defaultHours * 3600 + defaultMins * 60 + defaultSecs;
+  bool get valid =>
+      defaultHours >= 0 &&
+      defaultHours < 24 &&
+      defaultMins >= 0 &&
+      defaultMins < 60 &&
+      defaultSecs >= 0 &&
+      defaultSecs < 60 &&
+      seconds > 0 &&
+      turnArounds >= 1 &&
+      turnArounds <= 4 &&
+      price >= Decimal.zero;
 
-  Config.toSave(
-      {required this.defaultHours,
-      required this.defaultMins,
-      required this.defaultSecs,
-      required this.turnArounds,
-      required this.price}) {
-    id = -1;
-  }
+  factory Config.fromMap(Map<String, dynamic> map) => Config(
+    defaultHours: map['defaultHours'],
+    defaultMins: map['defaultMins'],
+    defaultSecs: map['defaultSecs'],
+    turnArounds: map['turnArounds'],
+    price: Decimal.parse(map['price'].toString()),
+  );
 
-  static Config fromMap(Map<String, dynamic> map) {
-    return Config(
-        id: map['id'],
-        defaultHours: map['defaultHours'],
-        defaultMins: map['defaultMins'],
-        defaultSecs: map['defaultSecs'],
-        turnArounds: map['turnArounds'],
-        price: map['price'].toString());
-  }
-
-  Map<String, Object?> toMap() {
-    return {
-      'defaultHours': defaultHours,
-      'defaultMins': defaultMins,
-      'defaultSecs': defaultSecs,
-      'turnArounds': turnArounds,
-      'price': price
-    };
-  }
-
-  @override
-  String toString() {
-    return toMap().toString();
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is Config && id == other.id;
-  }
-
-  @override
-  int get hashCode => id.hashCode;
+  Map<String, Object?> toMap() => {
+    'defaultHours': defaultHours,
+    'defaultMins': defaultMins,
+    'defaultSecs': defaultSecs,
+    'turnArounds': turnArounds,
+    'price': price.toString(),
+  };
 }
 
 class ConfigController extends GetxController {
-  late Rx<Config> _config;
-  bool started = false;
-  final RxBool _firstTimeRunning = false.obs;
+  final current = Rxn<Config>();
+  Future<void> fetch() async =>
+      current.value = await DatabaseHelper().selectConfig();
 
-  bool get firstTimeRunning => _firstTimeRunning.value;
-
-  Future<Config> get config async {
-    if (started) {
-      return _config.value;
-    }
-    await fetch();
-    if (!started) {
-      throw StateError('Config is not initialized.');
-    }
-    return _config.value;
-  }
-
-  Future<void> fetch() async {
-    try {
-      _config = (await DatabaseHelper().selectConfig()).obs;
-      _firstTimeRunning.value = false;
-      started = true;
-    } catch (err) {
-      _firstTimeRunning.value = true;
-      started = false;
-    }
-  }
-
-  Future<void> updateTurnArounds(int turnArounds) async {
-    Config localConfig = await config;
-    localConfig.turnArounds = turnArounds;
-    await DatabaseHelper().updateConfig(localConfig);
-  }
-
-  Future<void> updateDefaultHours(int hours) async {
-    Config localConfig = await config;
-    localConfig.defaultHours = hours;
-    await DatabaseHelper().updateConfig(localConfig);
-  }
-
-  Future<void> updateDefaultMins(int mins) async {
-    Config localConfig = await config;
-    localConfig.defaultMins = mins;
-    await DatabaseHelper().updateConfig(localConfig);
-  }
-
-  Future<void> updateDefaultSecs(int secs) async {
-    Config localConfig = await config;
-    localConfig.defaultSecs = secs;
-    await DatabaseHelper().updateConfig(localConfig);
-  }
-
-  Future<void> updatePrice(String price) async {
-    Config localConfig = await config;
-    localConfig.price = price;
-    await DatabaseHelper().updateConfig(localConfig);
+  Future<void> save(Config value) async {
+    await DatabaseHelper().saveConfig(value);
+    current.value = value;
   }
 }

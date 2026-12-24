@@ -1,297 +1,220 @@
+import 'dart:typed_data';
 import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exception.dart';
-import 'package:agendador_bronzeamento/utils/validator.dart';
-import 'package:agendador_bronzeamento/views/clients/widgets/image_input.dart';
-import 'package:agendador_bronzeamento/views/clients/widgets/name_input.dart';
-import 'package:agendador_bronzeamento/views/clients/widgets/observations_input.dart';
-import 'package:flutter/material.dart';
-import 'package:agendador_bronzeamento/views/clients/widgets/phone_number_input/phone_number_input.dart';
-import 'package:get/get.dart';
-import 'package:nice_buttons/nice_buttons.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
-import 'package:agendador_bronzeamento/views/clients/widgets/form_controller.dart';
+import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/utils/validator.dart';
+import 'package:agendador_bronzeamento/views/clients/widgets/phone_number_input/br_phone_number_formatter.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
 
-class ClientDetailsController extends GetxController {
-  final RxBool validValues = false.obs;
-
-  void checkValues() {
-    final NameInputController nameController = Get.find();
-    final PhoneNumberInputController phoneController = Get.find();
-    validValues.value = nameController.name.text.isNotEmpty &&
-        Validator.validatePhoneNumber(phoneController.phoneNumber.text) == null;
-  }
-}
-
-class UpdatingClientController extends GetxController {
-  final bool isUpdating;
-  final int clientId;
-
-  UpdatingClientController({required this.isUpdating, required this.clientId});
-}
-
-class ClientDetails extends StatelessWidget {
-  final Client? client;
-
+class ClientDetails extends StatefulWidget {
   const ClientDetails({super.key, this.client});
-
+  final Client? client;
   @override
-  Widget build(context) {
-    final ClientDetailsController clientDetailsController =
-        Get.put(ClientDetailsController());
-    final UpdatingClientController updatingController = Get.put(
-        UpdatingClientController(
-            isUpdating: client != null,
-            clientId: client == null ? -1 : client!.id));
-    final ClientController clientController = Get.find();
-    final ImageInputController imageController =
-        Get.put(ImageInputController());
-    final FormController formController = Get.put(FormController());
-    final ObservationsInputController observationsController = Get.put(
-        ObservationsInputController(
-            onEditingComplete: () =>
-                FocusManager.instance.primaryFocus?.unfocus(),
-            hintText: 'Observações',
-            icon: Icons.edit_note));
-    final PhoneNumberInputController phoneNumberController = Get.put(
-        PhoneNumberInputController(
-            onEditingComplete: () =>
-                observationsController.focusNode.requestFocus()));
-    final NameInputController nameController = Get.put(NameInputController(
-        onEditingComplete: () =>
-            phoneNumberController.focusNode.requestFocus()));
-    if (client != null) {
-      nameController.name.text = client!.name;
-      phoneNumberController.phoneNumber.text = client!.phoneNumber;
-      observationsController.observations.text =
-          client?.observations == null ? '' : client!.observations!;
-      if (client?.picture != null) {
-        imageController.imageData.value = client!.picture;
-        imageController.picked.value = true;
-      }
-      clientDetailsController.validValues.value = true;
-    }
-    return PopScope(
-      onPopInvokedWithResult: (didPop, result) {
-        nameController.focusNode.dispose();
-        phoneNumberController.focusNode.dispose();
-        observationsController.focusNode.dispose();
-        Get.delete<NameInputController>();
-        Get.delete<PhoneNumberInputController>();
-        Get.delete<ObservationsInputController>();
-        Get.delete<FormController>();
-        Get.delete<ImageInputController>();
-        Get.delete<UpdatingClientController>();
-        Get.delete<ClientDetailsController>();
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          actions: [
-            updatingController.isUpdating
-                ? IconButton(
-                    onPressed: () async {
-                      Get.dialog(
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 40),
-                              child: Container(
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.all(
-                                    Radius.circular(20),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20.0),
-                                  child: Material(
-                                    child: Column(
-                                      children: [
-                                        const SizedBox(height: 10),
-                                        const Text(
-                                          'Remover Cliente',
-                                          style: TextStyle(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.bold),
-                                          textAlign: TextAlign.center,
-                                        ),
-                                        const SizedBox(height: 15),
-                                        Text(
-                                          'Deseja remover ${client!.name.split(" ")[0]}?',
-                                          textAlign: TextAlign.center,
-                                        ),
-                                        const SizedBox(height: 20),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: ElevatedButton(
-                                                style: ElevatedButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(0, 45),
-                                                  backgroundColor:
-                                                      const Color.fromARGB(
-                                                          255, 255, 17, 0),
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            8),
-                                                  ),
-                                                ),
-                                                onPressed: () => Get.back(),
-                                                child: const Text(
-                                                  'Não',
-                                                  style: TextStyle(
-                                                      color: Colors.white),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: ElevatedButton(
-                                                style: ElevatedButton.styleFrom(
-                                                  minimumSize:
-                                                      const Size(0, 45),
-                                                  backgroundColor:
-                                                      const Color.fromARGB(
-                                                          255, 0, 255, 8),
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            8),
-                                                  ),
-                                                ),
-                                                onPressed: () async {
-                                                  await clientController
-                                                      .delete(client!);
-                                                  Get.back();
-                                                  if (!context.mounted) {
-                                                    return;
-                                                  }
-                                                  Navigator.of(context).pop();
-                                                },
-                                                child: const Text(
-                                                  'Sim',
-                                                  style: TextStyle(
-                                                      color: Colors.white),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.delete,
-                        color: Color.fromARGB(255, 255, 17, 0)))
-                : Container()
-          ],
-        ),
-        body: GestureDetector(
-          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                const ImageInput(width: 120, height: 120),
-                Form(
-                  key: formController.formKey,
-                  child: Column(
-                    children: <Widget>[
-                      const NameInput(),
-                      const SizedBox(
-                        height: 25,
-                      ),
-                      const PhoneNumberInput(),
-                      const SizedBox(
-                        height: 25,
-                      ),
-                      const ObservationsInput(),
-                      const SizedBox(
-                        height: 25,
-                      ),
-                      Obx(() => NiceButtons(
-                            startColor:
-                                clientDetailsController.validValues.value
-                                    ? Colors.pink
-                                    : Colors.grey,
-                            endColor: clientDetailsController.validValues.value
-                                ? Colors.pink
-                                : Colors.grey,
-                            borderColor:
-                                clientDetailsController.validValues.value
-                                    ? Colors.pink
-                                    : Colors.grey,
-                            disabled:
-                                !clientDetailsController.validValues.value,
-                            stretch: false,
-                            progress: false,
-                            gradientOrientation: GradientOrientation.Horizontal,
-                            onTap: (finish) async {
-                              if (clientDetailsController.validValues.value &&
-                                  formController.formKey.currentState!
-                                      .validate()) {
-                                try {
-                                  if (client == null) {
-                                    await clientController.insert(Client.toSave(
-                                        name: nameController.name.text,
-                                        phoneNumber: phoneNumberController
-                                            .phoneNumber.text,
-                                        observations: observationsController
-                                            .observations.text,
-                                        picture:
-                                            imageController.imageData.value));
-                                  } else {
-                                    await clientController.doUpdate(Client(
-                                        id: client!.id,
-                                        name: nameController.name.text,
-                                        phoneNumber: phoneNumberController
-                                            .phoneNumber.text,
-                                        since: client!.since,
-                                        bronzes: client!.bronzes,
-                                        observations: observationsController
-                                            .observations.text,
-                                        picture:
-                                            imageController.imageData.value));
-                                  }
-                                } on UniqueConstraintException {
-                                  Get.snackbar(
-                                    'Nome já cadastrado',
-                                    'Escolha outro nome para salvar a cliente.',
-                                  );
-                                  return;
-                                }
-                                if (!context.mounted) {
-                                  return;
-                                }
-                                Navigator.of(context).pop();
-                              } else {
-                                formController.error.value = true;
-                              }
-                            },
-                            child: Text(
-                              updatingController.isUpdating
-                                  ? 'Salvar'
-                                  : 'Adicionar',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                              ),
-                            ),
-                          ))
-                    ],
-                  ),
-                )
-              ],
+  State<ClientDetails> createState() => _ClientDetailsState();
+}
+
+class _ClientDetailsState extends State<ClientDetails> {
+  final clients = Get.find<ClientController>();
+  final form = GlobalKey<FormState>();
+  late String name = widget.client?.name ?? '';
+  late String phone = widget.client?.phoneNumber ?? '';
+  late String notes = widget.client?.observations ?? '';
+  late Uint8List? picture = widget.client?.picture;
+  bool saving = false;
+
+  Future<void> photo() async {
+    final option = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.image_outlined),
+              title: const Text('Galeria'),
+              onTap: () => Navigator.pop(context, 'gallery'),
             ),
-          ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Câmera'),
+              onTap: () => Navigator.pop(context, 'camera'),
+            ),
+            if (picture != null)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Remover foto'),
+                onTap: () => Navigator.pop(context, 'remove'),
+              ),
+          ],
         ),
       ),
     );
+    if (!mounted || option == null) return;
+    if (option == 'remove') {
+      setState(() => picture = null);
+      return;
+    }
+    try {
+      final file = await ImagePicker().pickImage(
+        source: option == 'gallery' ? ImageSource.gallery : ImageSource.camera,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 720,
+        maxHeight: 720,
+        imageQuality: 82,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (mounted) setState(() => picture = bytes);
+    } catch (_) {
+      if (mounted) {
+        message(
+          context,
+          'Não foi possível carregar a foto. Confira as permissões.',
+        );
+      }
+    }
   }
+
+  Future<void> save({bool remove = false}) async {
+    if (saving || (!remove && !form.currentState!.validate())) return;
+    final old = widget.client;
+    setState(() => saving = true);
+    try {
+      if (remove) {
+        if (Get.find<TimerController>().busy(old!.id)) {
+          message(
+            context,
+            'Encerre a maca desta cliente antes de excluir o cadastro.',
+          );
+          return;
+        }
+        if (!await confirm(
+          context,
+          'Excluir cliente?',
+          'O cadastro de ${old.name} e todos os seus bronzes serão apagados.',
+          'Excluir',
+          destructive: true,
+        )) {
+          return;
+        }
+        await clients.delete(old);
+      } else {
+        final client = Client.toSave(
+          name: name.trim(),
+          phoneNumber: phone,
+          observations: notes.trim(),
+          picture: picture,
+        );
+        if (old != null) {
+          client.id = old.id;
+          client.since = old.since;
+        }
+        await clients.save(client);
+      }
+      if (mounted) Navigator.pop(context);
+    } on UniqueConstraintException {
+      if (mounted) message(context, 'Já existe uma cliente com esse nome.');
+    } catch (_) {
+      if (mounted) message(context, 'Não foi possível atualizar o cadastro.');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.client == null ? 'Nova cliente' : 'Editar cliente'),
+      actions: [
+        if (widget.client != null)
+          IconButton(
+            tooltip: 'Excluir cliente',
+            onPressed: saving ? null : () => save(remove: true),
+            icon: const Icon(Icons.delete_outline),
+          ),
+      ],
+    ),
+    body: Content(
+      width: 540,
+      child: Form(
+        key: form,
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Center(
+              child: InkWell(
+                onTap: photo,
+                customBorder: const CircleBorder(),
+                child: CircleAvatar(
+                  radius: 48,
+                  foregroundImage: picture == null
+                      ? null
+                      : MemoryImage(picture!),
+                  onForegroundImageError: picture == null ? null : (_, __) {},
+                  child: const Icon(Icons.add_a_photo_outlined, size: 32),
+                ),
+              ),
+            ),
+            Center(
+              child: TextButton(
+                onPressed: photo,
+                child: Text(
+                  picture == null ? 'Adicionar foto' : 'Alterar foto',
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              initialValue: name,
+              onChanged: (v) => name = v,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Nome',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+              textInputAction: TextInputAction.next,
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty ? 'Informe o nome.' : null,
+            ),
+            const SizedBox(height: 18),
+            TextFormField(
+              initialValue: phone,
+              onChanged: (v) => phone = v,
+              keyboardType: TextInputType.phone,
+              inputFormatters: [BrPhoneNumberFormatter()],
+              validator: Validator.validatePhoneNumber,
+              decoration: const InputDecoration(
+                labelText: 'Telefone',
+                hintText: '(00) 00000-0000',
+                prefixIcon: Icon(Icons.phone_outlined),
+              ),
+              textInputAction: TextInputAction.next,
+            ),
+            const SizedBox(height: 18),
+            TextFormField(
+              initialValue: notes,
+              onChanged: (v) => notes = v,
+              minLines: 3,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Observações',
+                alignLabelWithHint: true,
+                helperText: 'Exibidas antes de iniciar uma maca.',
+              ),
+            ),
+            const SizedBox(height: 26),
+            FilledButton.icon(
+              onPressed: saving ? null : save,
+              icon: const Icon(Icons.check_rounded),
+              label: const Text('Salvar cliente'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

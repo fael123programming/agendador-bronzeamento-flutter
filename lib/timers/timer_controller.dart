@@ -1,0 +1,219 @@
+import 'dart:async';
+import 'package:agendador_bronzeamento/database/database_helper.dart';
+import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/timers/session.dart';
+import 'package:agendador_bronzeamento/utils/notification_service.dart';
+import 'package:flutter/widgets.dart';
+import 'package:get/get.dart';
+
+class TimerController extends GetxController with WidgetsBindingObserver {
+  TimerController(this.alerts, this.history, {this.clock = DateTime.now});
+
+  final Alerts alerts;
+  final BronzeController history;
+  final DateTime Function() clock;
+  final _db = DatabaseHelper();
+  final sessions = <Session>[].obs;
+  final warning = RxnString();
+  late final now = clock().obs;
+
+  Timer? _tick;
+  bool _visible = true;
+  late Future<void> _tail = Future.value();
+
+  // Toques no cartão, respostas de notificação e retomadas podem coincidir.
+  Future<T> _serialize<T>(Future<T> Function() task) {
+    final work = _tail.then((_) => task());
+    _tail = work.then<void>((_) {}, onError: (Object _) {});
+    return work;
+  }
+
+  bool busy(int id) => sessions.any((s) => s.clientId == id);
+
+  @override
+  void onInit() {
+    super.onInit();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void onClose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tick?.cancel();
+    super.onClose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _visible = state == AppLifecycleState.resumed;
+    _refresh();
+    if (_visible && sessions.isNotEmpty) unawaited(reconcile());
+  }
+
+  // O relógio da interface nunca entrega notificações nem contabiliza viradas.
+  void _refresh() {
+    _tick?.cancel();
+    if (isClosed) return;
+    final time = now.value = clock();
+    if (!_visible) return;
+    int? next;
+    for (final s in sessions) {
+      final us = s.deadline?.difference(time).inMicroseconds ?? 0;
+      if (us <= 0) continue;
+      final delay = (us - 1) % 1000000 + 1;
+      if (next == null || delay < next) next = delay;
+    }
+    if (next != null) _tick = Timer(Duration(microseconds: next), _refresh);
+  }
+
+  Future<void> restore() async {
+    sessions.assignAll(await _db.sessions());
+    _refresh();
+    await reconcile(rearm: true);
+  }
+
+  Future<void> reconcile({bool rearm = false, bool request = false}) =>
+      _serialize(() async {
+        try {
+          final pending = await alerts.pending();
+          for (final entry in pending.entries) {
+            if (entry.value?.startsWith('maca/') == true &&
+                !sessions.any(
+                  (s) =>
+                      s.alarmId == entry.key &&
+                      s.payload == entry.value &&
+                      s.deadline != null,
+                )) {
+              await alerts.cancel(entry.key);
+            }
+          }
+          if (request || sessions.any((s) => s.remaining(clock()) > 0)) {
+            await alerts.check(request: request);
+            for (final s in sessions) {
+              if ((rearm ||
+                      warning.value != null ||
+                      pending[s.alarmId] != s.payload) &&
+                  s.remaining(clock()) > 0) {
+                await alerts.schedule(s);
+              }
+            }
+          }
+          warning.value = null;
+        } catch (error) {
+          warning.value = describe(error);
+        }
+        _refresh();
+      });
+
+  static String describe(Object error) => error is AlertProblem
+      ? error.message
+      : 'Não foi possível confirmar o alarme. Verifique as permissões e tente novamente.';
+
+  Future<Session> _arm(Session session) async {
+    Session? scheduled;
+    try {
+      final saved = await _db.arm(session, (s) async {
+        scheduled = s;
+        await alerts.schedule(s);
+      });
+      return saved;
+    } catch (_) {
+      if (scheduled != null) await _cleanUp(scheduled!);
+      rethrow;
+    }
+  }
+
+  Future<void> _cleanUp(Session s) async {
+    try {
+      await alerts.cancel(s.alarmId);
+    } catch (_) {
+      warning.value =
+          'Não foi possível remover um alerta antigo. Tente novamente.';
+    }
+  }
+
+  Future<void> start(int clientId, Config config) => _serialize(() async {
+    if (!config.valid) {
+      throw const AlertProblem('Confira a duração, as viradas e o preço.');
+    }
+    if (busy(clientId)) {
+      throw const AlertProblem('Esta cliente já está em uma maca.');
+    }
+    await alerts.check(request: true);
+    var bed = 1;
+    while (sessions.any((s) => s.bed == bed)) {
+      bed++;
+    }
+    final time = clock();
+    final session = await _arm(
+      Session(
+        id: 0,
+        bed: bed,
+        clientId: clientId,
+        seconds: config.seconds,
+        turns: config.turnArounds,
+        price: config.price,
+        startedAt: time,
+        turn: 1,
+        deadline: time.toUtc().add(Duration(seconds: config.seconds)),
+      ),
+    );
+    sessions.add(session);
+    sessions.sort((a, b) => a.bed.compareTo(b.bed));
+    _refresh();
+  });
+
+  Future<void> stop(Session s, {required bool discard}) => _serialize(() async {
+    final index = sessions.indexOf(s);
+    if (index < 0 || (!discard && s.remaining(clock()) == 0)) return;
+    await alerts.cancel(s.alarmId);
+    try {
+      await _db.stop(s, discard: discard);
+    } catch (_) {
+      if (s.remaining(clock()) > 0) await alerts.schedule(s);
+      rethrow;
+    }
+    if (discard) {
+      sessions.removeAt(index);
+    } else {
+      sessions[index] = s.withTurn(s.turn, null);
+    }
+    _refresh();
+  });
+
+  Future<void> advance(Session s) => _serialize(() async {
+    final index = sessions.indexOf(s);
+    if (index < 0 || s.remaining(clock()) > 0) return;
+    if (s.last) {
+      final item = await _db.finish(s);
+      sessions.removeAt(index);
+      history.recorded(item);
+    } else {
+      await alerts.check(request: true);
+      final next = s.withTurn(
+        s.turn + 1,
+        clock().toUtc().add(Duration(seconds: s.seconds)),
+      );
+      sessions[index] = await _arm(next);
+    }
+    _refresh();
+    await _cleanUp(s);
+  });
+
+  Future<void> respond(int? id, String? payload, String? action) async {
+    for (final s in sessions) {
+      if (s.alarmId == id &&
+          s.payload == payload &&
+          s.action == action &&
+          s.deadline != null) {
+        try {
+          await advance(s);
+        } catch (error) {
+          warning.value = describe(error);
+        }
+        return;
+      }
+    }
+  }
+}

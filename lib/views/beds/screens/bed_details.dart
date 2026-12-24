@@ -1,301 +1,196 @@
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/price_picker.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/search_client_input.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/time_picker/hours_picker.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/time_picker/mins_picker.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/time_picker/secs_picker.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/time_picker/time_picker.dart';
-import 'package:agendador_bronzeamento/views/beds/widgets/turn_around_input.dart';
+import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:flutter/material.dart';
-import 'package:nice_buttons/nice_buttons.dart';
 import 'package:get/get.dart';
 
-class BedDetailsController extends GetxController {
-  final RxBool validValues = false.obs;
-
-  void checkValues() {
-    final SearchClientInputController searchController = Get.find();
-    final TurnAroundInputController turnController = Get.find();
-    final PricePickerController priceController = Get.find();
-    validValues.value = searchController.chosen.value &&
-        turnController.isValid() &&
-        isValidDuration() &&
-        priceController.isValid();
-  }
+class BedDetails extends StatefulWidget {
+  const BedDetails({super.key});
+  @override
+  State<BedDetails> createState() => _BedDetailsState();
 }
 
-class BedDetails extends StatelessWidget {
-  const BedDetails({super.key});
+class _BedDetailsState extends State<BedDetails> {
+  final timers = Get.find<TimerController>();
+  final form = GlobalKey<FormState>();
+  final initial = Get.find<ConfigController>().current.value;
+  late Config? draft = initial;
+  Client? client;
+  bool saving = false;
+  String? error;
 
-  final _separator = const SizedBox(height: 50);
+  Future<void> choose() async {
+    final result = await showModalBottomSheet<Client>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => const _ClientPicker(),
+    );
+    if (mounted && result != null) {
+      setState(() {
+        client = result;
+        error = null;
+      });
+    }
+  }
+
+  Future<void> start() async {
+    if (saving) return;
+    final selected = client;
+    if (selected == null) {
+      await choose();
+      return;
+    }
+    if (!form.currentState!.validate() || draft == null) return;
+    final config = draft!;
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      final notes = selected.observations?.trim();
+      if (notes != null &&
+          notes.isNotEmpty &&
+          !await confirm(
+            context,
+            'Observações de ${selected.name}',
+            notes,
+            'Iniciar maca',
+          )) {
+        return;
+      }
+      if (!mounted) return;
+      await timers.start(selected.id, config);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => error = TimerController.describe(e));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
 
   @override
-  Widget build(context) {
-    final BedDetailsController bedDetailsController =
-        Get.put(BedDetailsController());
-    final ConfigController configController = Get.find();
-    final BedCardListController bedCardListController = Get.find();
-    final ClientController clientController = Get.find();
-    final PricePickerController priceController =
-        Get.put(PricePickerController());
-    priceController.onEditingComplete =
-        () => priceController.focusNode.unfocus();
-    final SecsPickerController secsController = Get.put(SecsPickerController());
-    secsController.onEditingComplete =
-        () => priceController.focusNode.requestFocus();
-    final MinsPickerController minsController = Get.put(MinsPickerController());
-    minsController.onEditingComplete =
-        () => secsController.focusNode.requestFocus();
-    final HoursPickerController hoursController =
-        Get.put(HoursPickerController());
-    hoursController.onEditingComplete =
-        () => minsController.focusNode.requestFocus();
-    final TurnAroundInputController turnController =
-        Get.put(TurnAroundInputController());
-    turnController.onEditingComplete =
-        () => hoursController.focusNode.requestFocus();
-    final SearchClientInputController searchController =
-        Get.put(SearchClientInputController());
-    searchController.onEditingComplete = () async {
-      turnController.turnAround.text =
-          (await configController.config).turnArounds.toString();
-      hoursController.hours.text =
-          (await configController.config).defaultHours.toString();
-      minsController.mins.text =
-          (await configController.config).defaultMins.toString();
-      secsController.secs.text =
-          (await configController.config).defaultSecs.toString();
-      priceController.price.text = (await configController.config).price;
-      bedDetailsController.checkValues();
-    };
-    final formKey = GlobalKey<FormState>();
-    final height = MediaQuery.of(context).size.height;
-    return PopScope(
-      onPopInvokedWithResult: (didPop, result) {
-        searchController.focusNode.dispose();
-        turnController.focusNode.dispose();
-        hoursController.focusNode.dispose();
-        minsController.focusNode.dispose();
-        secsController.focusNode.dispose();
-        priceController.focusNode.dispose();
-        Get.delete<SearchClientInputController>();
-        Get.delete<TurnAroundInputController>();
-        Get.delete<HoursPickerController>();
-        Get.delete<MinsPickerController>();
-        Get.delete<SecsPickerController>();
-        Get.delete<PricePickerController>();
-        Get.delete<BedDetailsController>();
-      },
-      child: Scaffold(
-          appBar: AppBar(
-            centerTitle: true,
-            title: const Text(
-              'Adicionar Nova Maca',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ),
-          body: GestureDetector(
-            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  Form(
-                    key: formKey,
-                    child: Column(
-                      children: [
-                        Container(
-                            margin: const EdgeInsets.only(top: 40),
-                            child: const SearchClientInput()),
-                        const TurnAroundInput(),
-                        Container(
-                            margin: EdgeInsets.only(top: height * 0.08),
-                            child: const TimePicker()),
-                        Container(
-                            margin: EdgeInsets.only(top: height * 0.08),
-                            child: const PricePicker()),
-                        Obx(() => Container(
-                            margin: EdgeInsets.only(top: height * 0.08),
-                            child: NiceButtons(
-                              startColor: bedDetailsController.validValues.value
-                                  ? Colors.pink
-                                  : Colors.grey,
-                              endColor: bedDetailsController.validValues.value
-                                  ? Colors.pink
-                                  : Colors.grey,
-                              borderColor:
-                                  bedDetailsController.validValues.value
-                                      ? Colors.pink
-                                      : Colors.grey,
-                              stretch: false,
-                              disabled: !bedDetailsController.validValues.value,
-                              progress: false,
-                              gradientOrientation:
-                                  GradientOrientation.Horizontal,
-                              onTap: (finish) async {
-                                if (!bedDetailsController.validValues.value) {
-                                  return;
-                                }
-
-                                int secs = int.parse(
-                                            hoursController.hours.text) *
-                                        3600 +
-                                    int.parse(minsController.mins.text) * 60 +
-                                    int.parse(secsController.secs.text);
-                                Client? client = clientController.findByName(
-                                    searchController.controller.text);
-                                if (client == null) {
-                                  Get.snackbar('Cliente não encontrada',
-                                      'Selecione uma cliente válida antes de adicionar a maca.');
-                                  searchController.chosen.value = false;
-                                  bedDetailsController.checkValues();
-                                  return;
-                                }
-                                BedCardController bedCardController =
-                                    BedCardController(
-                                  client: client,
-                                  price: priceController.price.text,
-                                  totalSecs: secs,
-                                  remainingSecs: secs,
-                                  turnArounds:
-                                      int.parse(turnController.turnAround.text),
-                                  turnsDone: 0.obs,
-                                  bedNumber: bedCardListController.list.isEmpty
-                                      ? 1
-                                      : bedCardListController
-                                              .list[bedCardListController
-                                                      .list.length -
-                                                  1]
-                                              .bedCardController
-                                              .bedNumber +
-                                          1,
-                                );
-                                BedCard bedCard = BedCard(
-                                    bedCardController: bedCardController);
-                                if (client.observations != null &&
-                                    client.observations!.isNotEmpty) {
-                                  Get.dialog(
-                                    Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 40),
-                                          child: Container(
-                                            decoration: const BoxDecoration(
-                                              color: Colors.white,
-                                              borderRadius: BorderRadius.all(
-                                                Radius.circular(20),
-                                              ),
-                                            ),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.all(20.0),
-                                              child: Material(
-                                                child: Column(
-                                                  children: [
-                                                    const SizedBox(height: 10),
-                                                    const Text(
-                                                      'Detalhes de Cliente',
-                                                      style: TextStyle(
-                                                          fontSize: 20,
-                                                          fontWeight:
-                                                              FontWeight.bold),
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                    ),
-                                                    const SizedBox(height: 15),
-                                                    Text(
-                                                      'Cuidados a tomar baseado nas observações: ${client.observations}',
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                    ),
-                                                    const SizedBox(height: 20),
-                                                    Row(
-                                                      children: [
-                                                        Expanded(
-                                                          child: ElevatedButton(
-                                                            style:
-                                                                ElevatedButton
-                                                                    .styleFrom(
-                                                              minimumSize:
-                                                                  const Size(
-                                                                      0, 45),
-                                                              backgroundColor:
-                                                                  const Color
-                                                                      .fromARGB(
-                                                                      255,
-                                                                      0,
-                                                                      255,
-                                                                      8),
-                                                              shape:
-                                                                  RoundedRectangleBorder(
-                                                                borderRadius:
-                                                                    BorderRadius
-                                                                        .circular(
-                                                                            8),
-                                                              ),
-                                                            ),
-                                                            onPressed:
-                                                                () async {
-                                                              Get.back();
-                                                              bedCardListController
-                                                                  .list
-                                                                  .add(bedCard);
-                                                              bedCardController
-                                                                  .startTimer();
-                                                              if (!context
-                                                                  .mounted) {
-                                                                return;
-                                                              }
-                                                              Navigator.pop(
-                                                                  context);
-                                                            },
-                                                            child: const Text(
-                                                                'Ok',
-                                                                style: TextStyle(
-                                                                    color: Colors
-                                                                        .white)),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                } else {
-                                  bedCardListController.list.add(bedCard);
-                                  bedCardController.startTimer();
-                                  if (!context.mounted) {
-                                    return;
-                                  }
-                                  Navigator.pop(context);
-                                }
-                              },
-                              child: const Text(
-                                'Adicionar',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                ),
-                              ),
-                            ))),
-                      ],
-                    ),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !saving,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('Nova maca')),
+      body: Content(
+        width: 540,
+        child: Form(
+          key: form,
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
                   ),
-                  _separator
-                ],
+                  onTap: saving ? null : choose,
+                  leading: client == null
+                      ? const Icon(Icons.person_search_outlined)
+                      : ClientAvatar(client!),
+                  title: Text(client?.name ?? 'Escolher cliente'),
+                  subtitle: client == null ? null : Text(client!.phoneNumber),
+                  trailing: const Icon(Icons.expand_more_rounded),
+                ),
               ),
+              const SizedBox(height: 26),
+              SessionFields(
+                initial: initial,
+                onChanged: (config) => draft = config,
+              ),
+              const SizedBox(height: 22),
+              Text(
+                error ??
+                    'Para avisar com a tela bloqueada, o app precisa de notificações e alarmes. A próxima virada só começa após sua confirmação.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: error == null
+                      ? null
+                      : Theme.of(context).colorScheme.error,
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: saving ? null : start,
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: Text(saving ? 'Agendando…' : 'Iniciar maca'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ClientPicker extends StatefulWidget {
+  const _ClientPicker();
+  @override
+  State<_ClientPicker> createState() => _ClientPickerState();
+}
+
+class _ClientPickerState extends State<_ClientPicker> {
+  String search = '';
+  @override
+  Widget build(BuildContext context) {
+    final timers = Get.find<TimerController>();
+    final clients = Get.find<ClientController>();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        0,
+        18,
+        MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            autofocus: true,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Buscar cliente disponível',
             ),
-          )),
+            onChanged: (text) =>
+                setState(() => search = text.trim().toLowerCase()),
+          ),
+          Flexible(
+            child: Obx(() {
+              final matches = clients.clients
+                  .where(
+                    (c) =>
+                        !timers.busy(c.id) &&
+                        c.name.toLowerCase().contains(search),
+                  )
+                  .toList();
+              if (matches.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.all(28),
+                  child: Text('Nenhuma cliente disponível.'),
+                );
+              }
+              return ListView.builder(
+                shrinkWrap: true,
+                itemCount: matches.length,
+                itemBuilder: (context, i) {
+                  final c = matches[i];
+                  return ListTile(
+                    leading: ClientAvatar(c),
+                    title: Text(c.name),
+                    subtitle: Text(c.phoneNumber),
+                    onTap: () => Navigator.pop(context, c),
+                  );
+                },
+              );
+            }),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,279 +1,159 @@
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
-import 'package:agendador_bronzeamento/views/dashboard/bronzes_chart.dart';
-import 'package:agendador_bronzeamento/views/dashboard/clients_chart.dart';
-import 'package:agendador_bronzeamento/views/dashboard/months_income_chart.dart';
+import 'package:agendador_bronzeamento/database/models/client.dart';
+import 'package:agendador_bronzeamento/utils/validator.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
-
   @override
   State<Dashboard> createState() => _DashboardState();
 }
 
 class _DashboardState extends State<Dashboard> {
-  final ScrollController scrollController = ScrollController();
-  final RxInt chosenYear = DateTime.now().year.obs;
-  final RxString chosenChart = 'Clientes'.obs;
+  int? selected;
+  int metric = 1;
+  static const labels = ['Clientes', 'Bronzes', 'Receita'];
 
   @override
-  void initState() {
-    super.initState();
-    scrollController.addListener(_syncChosenChart);
-  }
-
-  void _syncChosenChart() {
-    if (!mounted) {
-      return;
-    }
-    final width = MediaQuery.of(context).size.width;
-    final currOffset = scrollController.offset;
-    if (currOffset < width * .5) {
-      chosenChart.value = 'Clientes';
-    } else if (currOffset < 1.4 * width) {
-      chosenChart.value = 'Bronzes';
-    } else {
-      chosenChart.value = 'Renda';
-    }
-  }
-
-  @override
-  void dispose() {
-    scrollController.removeListener(_syncChosenChart);
-    scrollController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(context) {
-    final BronzeController bronzeController = Get.find();
-    List<int> years = <int>[];
-    years.addAll(bronzeController.bronzes
-        .map((element) => element.timestamp.year)
-        .toSet()
-        .toList());
-    if (years.isEmpty) {
-      years.add(DateTime.now().year);
-    } else {
-      years.sort((e1, e2) => e2.compareTo(e1));
-    }
-    double width = MediaQuery.of(context).size.width;
-    return PopScope(
-      child: Scaffold(
-          appBar: AppBar(
-            centerTitle: true,
-            title: const Text(
-              'Dashboard',
-              style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: 'DancingScript'),
-            ),
-          ),
-          body: Obx(() => SingleChildScrollView(
-                child: Column(
+  Widget build(BuildContext context) {
+    final clients = Get.find<ClientController>();
+    final history = Get.find<BronzeController>();
+    final theme = Theme.of(context);
+    return Obx(() {
+      final current = DateTime.now().year;
+      final years = {
+        current,
+        ...clients.clients.map((c) => c.since.year),
+        ...history.bronzes.map((b) => b.timestamp.year),
+      }.toList()..sort((a, b) => b.compareTo(a));
+      final year = years.contains(selected) ? selected! : current;
+      final totals = List.filled(12, Decimal.zero);
+      if (metric == 0) {
+        for (final c in clients.clients.where((c) => c.since.year == year)) {
+          totals[c.since.month - 1] += Decimal.one;
+        }
+      } else {
+        for (final b in history.bronzes.where(
+          (b) => b.timestamp.year == year,
+        )) {
+          totals[b.timestamp.month - 1] += metric == 1 ? Decimal.one : b.price;
+        }
+      }
+      final sum = totals.reduce((a, b) => a + b);
+      final max = totals.reduce((a, b) => a > b ? a : b);
+      String format(Decimal n) => metric == 2 ? money(n) : n.toString();
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Resumo'),
+          actions: [
+            PopupMenuButton<int>(
+              tooltip: 'Escolher ano',
+              initialValue: year,
+              onSelected: (y) => setState(() => selected = y),
+              itemBuilder: (_) => [
+                for (final y in years)
+                  PopupMenuItem(value: y, child: Text('$y')),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
                   children: [
-                    GestureDetector(
-                      onTap: () {
-                        showModalBottomSheet(
-                          context: context,
-                          builder: (BuildContext context) {
-                            return SingleChildScrollView(
-                              child: Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: getModalOptions(
-                                      years, chosenYear, context),
-                                ),
-                              ),
-                            );
-                          },
-                          backgroundColor: Colors.white,
-                        );
-                      },
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            alignment: Alignment.center,
-                            width: width * .5,
-                            decoration: BoxDecoration(
-                                border: Border.all(),
-                                borderRadius: const BorderRadius.all(
-                                    Radius.circular(20))),
-                            margin: EdgeInsets.only(
-                                left: width * .05, top: 5, bottom: 5),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
-                              children: [
-                                Container(
-                                  margin: EdgeInsets.only(right: width * .1),
-                                  child: Obx(() => Text(
-                                        chosenYear.value.toString(),
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold),
-                                      )),
-                                ),
-                                const Icon(
-                                  Icons.calendar_month,
-                                  size: 20,
-                                  color: Colors.black,
-                                )
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      margin: const EdgeInsets.only(top: 30),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          Container(
-                            decoration: BoxDecoration(
-                                color: chosenChart.value == 'Clientes'
-                                    ? Colors.pink
-                                    : Colors.white,
-                                border: Border.all(),
-                                borderRadius: BorderRadius.circular(20)),
-                            child: IconButton(
-                              icon: Column(
-                                children: [
-                                  Icon(Icons.person_2,
-                                      color: chosenChart.value == 'Clientes'
-                                          ? Colors.white
-                                          : Colors.pink),
-                                  Text(
-                                    'Clientes',
-                                    style: TextStyle(
-                                        color: chosenChart.value == 'Clientes'
-                                            ? Colors.white
-                                            : Colors.black),
-                                  )
-                                ],
-                              ),
-                              onPressed: () {
-                                scrollController.animateTo(0.0,
-                                    duration: const Duration(milliseconds: 100),
-                                    curve: Curves.easeInOut);
-                              },
-                            ),
-                          ),
-                          Container(
-                            decoration: BoxDecoration(
-                                color: chosenChart.value == 'Bronzes'
-                                    ? Colors.pink
-                                    : Colors.white,
-                                border: Border.all(),
-                                borderRadius: BorderRadius.circular(20)),
-                            child: IconButton(
-                              icon: Column(
-                                children: [
-                                  Icon(Icons.wb_sunny,
-                                      color: chosenChart.value == 'Bronzes'
-                                          ? Colors.white
-                                          : Colors.pink),
-                                  Text(
-                                    'Bronzes',
-                                    style: TextStyle(
-                                        color: chosenChart.value == 'Bronzes'
-                                            ? Colors.white
-                                            : Colors.black),
-                                  )
-                                ],
-                              ),
-                              onPressed: () {
-                                scrollController.animateTo(width * .9,
-                                    duration: const Duration(milliseconds: 100),
-                                    curve: Curves.easeInOut);
-                              },
-                            ),
-                          ),
-                          Container(
-                            decoration: BoxDecoration(
-                                color: chosenChart.value == 'Renda'
-                                    ? Colors.pink
-                                    : Colors.white,
-                                border: Border.all(),
-                                borderRadius: BorderRadius.circular(20)),
-                            child: IconButton(
-                              icon: Column(
-                                children: [
-                                  Icon(Icons.monetization_on,
-                                      color: chosenChart.value == 'Renda'
-                                          ? Colors.white
-                                          : Colors.green),
-                                  Text(
-                                    'Renda',
-                                    style: TextStyle(
-                                        color: chosenChart.value == 'Renda'
-                                            ? Colors.white
-                                            : Colors.black),
-                                  )
-                                ],
-                              ),
-                              onPressed: () {
-                                scrollController.animateTo(width * .9 * 2,
-                                    duration: const Duration(milliseconds: 100),
-                                    curve: Curves.easeInOut);
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SingleChildScrollView(
-                      controller: scrollController,
-                      scrollDirection: Axis.horizontal,
-                      child: Obx(() => Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              ClientsChart(year: chosenYear.value),
-                              BronzesChart(year: chosenYear.value),
-                              MonthsIncomeChart(year: chosenYear.value)
-                            ],
-                          )),
-                    ),
+                    const Icon(Icons.calendar_today_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Text('$year', style: theme.textTheme.titleMedium),
+                    const Icon(Icons.expand_more),
                   ],
                 ),
-              ))),
-    );
-  }
-
-  List<Widget> getModalOptions(
-      List<int> years, RxInt chosenYear, BuildContext context) {
-    List<Widget> options = <Widget>[];
-    for (int year in years) {
-      options.add(
-        Material(
-          child: ListTile(
-            tileColor: year == chosenYear.value
-                ? const Color.fromARGB(255, 235, 235, 235)
-                : Colors.white,
-            title: Text(
-              year.toString(),
-              style: TextStyle(
-                  fontWeight: year == chosenYear.value
-                      ? FontWeight.bold
-                      : FontWeight.normal,
-                  fontSize: 18),
+              ),
             ),
-            trailing: const Icon(Icons.calendar_month),
-            onTap: () {
-              Navigator.pop(context);
-              if (year != chosenYear.value) {
-                chosenYear.value = year;
-              }
-            },
+          ],
+        ),
+        body: Content(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+            children: [
+              SunPanel(
+                label: '${labels[metric].toUpperCase()} EM $year',
+                title: format(sum),
+                subtitle: const [
+                  'Novos cadastros',
+                  'Atendimentos salvos',
+                  'Total dos bronzes',
+                ][metric],
+              ),
+              const SizedBox(height: 20),
+              SegmentedButton<int>(
+                showSelectedIcon: false,
+                expandedInsets: EdgeInsets.zero,
+                segments: [
+                  for (final (i, label) in labels.indexed)
+                    ButtonSegment(value: i, label: Text(label)),
+                ],
+                selected: {metric},
+                onSelectionChanged: (s) => setState(() => metric = s.single),
+              ),
+              const SizedBox(height: 22),
+              Text('Por mês', style: theme.textTheme.titleLarge),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    children: [
+                      for (final (i, n) in totals.indexed)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 44,
+                                child: Text(
+                                  Validator.getMonthAbbr(i + 1),
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                              ),
+                              Expanded(
+                                child: LinearProgressIndicator(
+                                  value: max == Decimal.zero
+                                      ? 0
+                                      : n.toDouble() / max.toDouble(),
+                                  borderRadius: BorderRadius.circular(8),
+                                  stopIndicatorRadius: 0,
+                                  minHeight: 12,
+                                  color: metric == 2
+                                      ? theme.colorScheme.tertiary
+                                      : theme.colorScheme.primary,
+                                  backgroundColor:
+                                      theme.colorScheme.surfaceContainerHighest,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              SizedBox(
+                                width: metric == 2 ? 104 : 44,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    format(n),
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
-    }
-    return options;
+    });
   }
 }
