@@ -4,6 +4,8 @@ import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
+import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -124,6 +126,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Digite um número de telefone válido'), findsOneWidget);
     expect(find.text('Camila'), findsOneWidget);
+  });
+
+  testWidgets(
+    'preço legado com fração de centavo não é arredondado sem aviso',
+    (tester) async {
+      screen(tester, const Size(390, 844));
+      f.config.current.value = Config(
+        defaultHours: 0,
+        defaultMins: 1,
+        defaultSecs: 0,
+        turnArounds: 2,
+        price: Decimal.parse('1.239'),
+      );
+      await tester.pumpWidget(const MaterialApp(home: BedDetails()));
+      await tester.pumpAndSettle();
+      expect(find.text('1,239'), findsOneWidget);
+      expect(tester.state<FormState>(find.byType(Form)).validate(), isFalse);
+    },
+  );
+
+  testWidgets('nome obrigatório continua validado no fim da rolagem', (
+    tester,
+  ) async {
+    screen(tester, const Size(360, 240));
+    final client = f.clients.clients.single..observations = 'nota\n' * 6;
+    await tester.pumpWidget(MaterialApp(home: ClientDetails(client: client)));
+    await tester.enterText(find.byType(TextFormField).first, '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -800));
+    await tester.pumpAndSettle();
+    expect(find.text('Salvar cliente').hitTestable(), findsOneWidget);
+    expect(tester.state<FormState>(find.byType(Form)).validate(), isFalse);
+  });
+
+  testWidgets('trocar de aba fecha o teclado da busca por cliente', (
+    tester,
+  ) async {
+    screen(tester, const Size(390, 844));
+    Get.find<HomeController>().index.value = 3;
+    await tester.pumpWidget(const FabiBronze());
+    await tester.pumpAndSettle();
+    await tester.showKeyboard(find.byType(TextField));
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.tap(find.text('Macas'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
+  testWidgets('busca em paisagem com teclado aberto não transborda', (
+    tester,
+  ) async {
+    screen(tester, const Size(744, 360));
+    Get.find<HomeController>().index.value = 3;
+    await tester.pumpWidget(const FabiBronze());
+    await tester.pumpAndSettle();
+    await tester.showKeyboard(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 238);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   for (final size in const [

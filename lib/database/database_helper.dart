@@ -3,6 +3,8 @@ import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
+import 'package:agendador_bronzeamento/utils/validator.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -44,10 +46,15 @@ class DatabaseHelper {
     onUpgrade: (db, old, version) async {
       if (old < 2) {
         await db.execute(sessionTable);
+        await db.execute(_clientIndex);
         await db.execute(_recount);
       }
     },
+    onOpen: (db) => db.execute(_clientIndex),
   );
+
+  static const _clientIndex =
+      'CREATE INDEX IF NOT EXISTS bronze_client ON Bronze(clientId)';
 
   static const enableForeignKeys = 'PRAGMA foreign_keys = ON;';
 
@@ -176,6 +183,10 @@ class DatabaseHelper {
   }
 
   Future<int> saveClient(Client client) async {
+    if (client.name.trim().isEmpty ||
+        Validator.validatePhoneNumber(client.phoneNumber) != null) {
+      throw ArgumentError('Nome ou telefone inválido');
+    }
     final db = await database;
     return db.transaction((tx) async {
       // O NOCASE do SQLite só cobre ASCII. Use a mesma comparação da busca.
@@ -262,22 +273,56 @@ class DatabaseHelper {
       singleInstance: false,
     );
     try {
-      if (await source.getVersion() > 2 ||
-          (await source.rawQuery('PRAGMA quick_check')).single.values.single !=
-              'ok') {
+      final check = await source.rawQuery('PRAGMA quick_check(1)');
+      if (!const {1, 2}.contains(await source.getVersion()) ||
+          check.length != 1 ||
+          check.single.values.single != 'ok') {
         throw const FormatException('Backup inválido');
       }
-      await _copyData(source, await database);
+      final target = await database;
+      await _validateSchema(source, target);
+      await _copyData(source, target, importing: true);
     } finally {
       await source.close();
     }
   }
 
+  // Mesmo uma tabela vazia precisa ter o esquema das versões 1 e 2.
+  static Future<void> _validateSchema(Database source, Database target) async {
+    const tables = ['Client', 'Bronze', 'Config'];
+    final entries = await source.query(
+      'sqlite_master',
+      columns: ['name'],
+      where: "type = 'table' AND name IN (?, ?, ?)",
+      whereArgs: tables,
+    );
+    if (entries.length != tables.length) {
+      throw const FormatException('Tabelas ausentes');
+    }
+    for (final table in tables) {
+      Future<Map<String, (Object?, Object?, Object?)>> schema(
+        Database db,
+      ) async => {
+        for (final column in await db.rawQuery('PRAGMA table_info($table)'))
+          column['name'] as String: (
+            column['type'],
+            column['pk'],
+            column['notnull'],
+          ),
+      };
+      if (!mapEquals(await schema(source), await schema(target))) {
+        throw const FormatException('Estrutura de backup incompatível');
+      }
+    }
+  }
+
   static Future<void> _copyData(
     DatabaseExecutor source,
-    Database target,
-  ) async {
+    Database target, {
+    bool importing = false,
+  }) async {
     final configs = await source.query('Config', orderBy: 'id DESC', limit: 1);
+    if (configs.isEmpty) throw const FormatException('Configuração ausente');
     final config = Config.fromMap(configs.single);
     if (!config.valid) throw const FormatException('Configuração inválida');
     await target.transaction((tx) async {
@@ -288,10 +333,18 @@ class DatabaseHelper {
       await tx.delete('Client');
       await tx.delete('Config');
       await tx.insert('Config', config.toMap());
+      final names = <String>{};
       for (final row in await source.query('Client')) {
         final client = Client.fromMap(row);
         if (client.name.trim().isEmpty) {
           throw const FormatException('Nome inválido');
+        }
+        if (importing &&
+            (client.id <= 0 ||
+                !names.add(client.name.trim().toLowerCase()) ||
+                Validator.validatePhoneNumber(client.phoneNumber) != null ||
+                client.since.toString() != row['since'])) {
+          throw const FormatException('Cadastro inválido');
         }
         await tx.insert('Client', {
           'id': client.id,
@@ -301,6 +354,10 @@ class DatabaseHelper {
       }
       for (final row in await source.query('Bronze')) {
         final item = Bronze.fromMap(row);
+        if (importing &&
+            (item.id <= 0 || item.timestamp.toString() != row['timestamp'])) {
+          throw const FormatException('Bronze inválido');
+        }
         await tx.insert('Bronze', {'id': item.id, ...item.toMap()});
       }
       await tx.execute(_recount);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
@@ -21,7 +22,9 @@ Future<void> main() async {
   final alerts = NotificationService();
   final timers = Get.put(TimerController(alerts, history));
   final home = Get.put(HomeController());
+  final restored = Completer<void>();
   Future<void> onTap(NotificationResponse response) async {
+    await restored.future;
     home.index.value = 0;
     await timers.respond(response.id, response.payload, response.actionId);
   }
@@ -36,6 +39,7 @@ Future<void> main() async {
     timers.warning.value = TimerController.describe(error);
   }
   await timers.restore();
+  restored.complete();
   if (launch != null) await onTap(launch);
   runApp(const FabiBronze());
 }

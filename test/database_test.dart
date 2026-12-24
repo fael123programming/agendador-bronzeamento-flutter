@@ -1,6 +1,7 @@
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exception.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/views/bronzes/bronzes.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,6 +60,92 @@ void main() {
     },
   );
 
+  test(
+    'tabelas vazias com esquema incorreto não apagam a base local',
+    () async {
+      await f.config.save(defaults());
+      await f.clients.save(newClient('Ana'));
+      final file = join(f.dir.path, 'outra.db');
+      final other = await openDatabase(
+        file,
+        version: 1,
+        onCreate: (db, _) async {
+          await db.execute(DatabaseHelper.configTable);
+          await db.execute('CREATE TABLE Client (id INTEGER PRIMARY KEY)');
+          await db.execute('CREATE TABLE Bronze (id INTEGER PRIMARY KEY)');
+        },
+      );
+      await other.insert('Config', defaults(seconds: 30).toMap());
+      await other.close();
+      await expectLater(f.db.importFrom(file), throwsFormatException);
+      expect((await f.db.selectAllClients()).single.name, 'Ana');
+      expect((await f.db.selectConfig())!.seconds, 10);
+    },
+  );
+
+  test('backup não pode introduzir o identificador de nova cliente', () async {
+    await f.config.save(defaults());
+    await f.clients.save(newClient('Ana'));
+    final file = join(f.dir.path, 'dados.db');
+    await f.db.exportTo(file);
+    final other = await openDatabase(file);
+    await other.update('Client', {'id': -1});
+    await other.close();
+    await expectLater(f.db.importFrom(file), throwsFormatException);
+    expect((await f.db.selectAllClients()).single.id, 1);
+  });
+
+  test('importa a versão 1 sem exigir a tabela de macas', () async {
+    final file = join(f.dir.path, 'legado.db');
+    final old = await openDatabase(
+      file,
+      version: 1,
+      onCreate: (db, _) async {
+        await db.execute(DatabaseHelper.configTable);
+        await db.execute(DatabaseHelper.clientTable);
+        await db.execute(DatabaseHelper.bronzeTable);
+      },
+    );
+    await old.insert('Config', defaults().toMap());
+    await old.insert('Client', newClient('Ana').toMap());
+    await old.close();
+    await f.db.importFrom(file);
+    expect((await f.db.selectAllClients()).single.name, 'Ana');
+    expect((await f.db.selectConfig())!.seconds, 10);
+  });
+
+  for (final entry in {
+    'nome duplicado': {'name': ' ana '},
+    'telefone ausente': {'phoneNumber': ''},
+    'data inválida': {'since': '2024-02-31 12:00:00.000'},
+  }.entries) {
+    test('backup com ${entry.key} mantém os cadastros locais', () async {
+      await f.config.save(defaults());
+      await f.clients.save(newClient('Ana'));
+      final file = join(f.dir.path, 'cadastro.db');
+      await f.db.exportTo(file);
+      final other = await openDatabase(file);
+      await other.insert('Client', {
+        ...newClient('Bia').toMap(),
+        ...entry.value,
+      });
+      await other.close();
+      await expectLater(f.db.importFrom(file), throwsFormatException);
+      expect((await f.db.selectAllClients()).single.name, 'Ana');
+    });
+  }
+
+  test(
+    'a recontagem não percorre todo o histórico para cada cliente',
+    () async {
+      final plan = await (await f.db.database).rawQuery(
+        'EXPLAIN QUERY PLAN SELECT COUNT(*) FROM Bronze WHERE clientId = ?',
+        [1],
+      );
+      expect(plan.single['detail'], contains('SEARCH'));
+    },
+  );
+
   test('backup não exporta temporizadores e só importa sem macas', () async {
     final file = join(f.dir.path, 'backup.db');
     await f.config.save(defaults());
@@ -108,6 +195,18 @@ void main() {
     expect(data.single['defaultSecs'], 20);
     expect(f.config.current.value!.seconds, 20);
   });
+
+  test(
+    'a persistência também protege os campos obrigatórios da cliente',
+    () async {
+      await expectLater(f.clients.save(newClient('   ')), throwsArgumentError);
+      await expectLater(
+        f.clients.save(Client.toSave(name: 'Ana', phoneNumber: '123')),
+        throwsArgumentError,
+      );
+      expect(await f.db.selectAllClients(), isEmpty);
+    },
+  );
 
   test('não duplica nomes ignorando caixa e espaços', () async {
     await f.clients.save(newClient('Érica'));

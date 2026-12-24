@@ -29,8 +29,14 @@ class _SessionFieldsState extends State<SessionFields> {
     widget.initial?.defaultMins.toString() ?? '',
     widget.initial?.defaultSecs.toString() ?? '0',
   ];
-  late String price =
-      widget.initial?.price.toStringAsFixed(2).replaceFirst('.', ',') ?? '';
+  // Mostre a precisão original dos valores antigos até que sejam corrigidos.
+  late String price = _initialPrice(widget.initial?.price);
+
+  static String _initialPrice(Decimal? value) {
+    if (value == null) return '';
+    return (value.scale > 2 ? value.toString() : value.toStringAsFixed(2))
+        .replaceFirst('.', ',');
+  }
 
   Config? get value {
     final parsed = parsePrice(price);

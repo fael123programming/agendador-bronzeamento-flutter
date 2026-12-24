@@ -64,47 +64,66 @@ class TimerController extends GetxController with WidgetsBindingObserver {
       final delay = (us - 1) % 1000000 + 1;
       if (next == null || delay < next) next = delay;
     }
-    if (next != null) _tick = Timer(Duration(microseconds: next), _refresh);
+    if (next != null) {
+      // Timer trunca frações de milissegundo. Evite ciclos de duração zero.
+      _tick = Timer(Duration(milliseconds: (next + 999) ~/ 1000), _refresh);
+    }
   }
 
-  Future<void> restore() async {
+  Future<void> restore() => _serialize(() async {
     sessions.assignAll(await _db.sessions());
     _refresh();
-    await reconcile(rearm: true);
-  }
+    await _reconcile(rearm: true);
+  });
 
   Future<void> reconcile({bool rearm = false, bool request = false}) =>
-      _serialize(() async {
+      _serialize(() => _reconcile(rearm: rearm, request: request));
+
+  Future<void> _reconcile({bool rearm = false, bool request = false}) async {
+    Object? failure;
+    Map<int, String?> pending = const {};
+    try {
+      pending = await alerts.pending();
+    } catch (error) {
+      // Sem inventário, os mesmos IDs permitem repor os alarmes das macas.
+      failure = error;
+    }
+    final active = {
+      for (final s in sessions)
+        if (s.deadline != null) s.alarmId: s.payload,
+    };
+    for (final entry in pending.entries) {
+      if (entry.value?.startsWith('maca/') == true &&
+          active[entry.key] != entry.value) {
         try {
-          final pending = await alerts.pending();
-          for (final entry in pending.entries) {
-            if (entry.value?.startsWith('maca/') == true &&
-                !sessions.any(
-                  (s) =>
-                      s.alarmId == entry.key &&
-                      s.payload == entry.value &&
-                      s.deadline != null,
-                )) {
-              await alerts.cancel(entry.key);
-            }
-          }
-          if (request || sessions.any((s) => s.remaining(clock()) > 0)) {
-            await alerts.check(request: request);
-            for (final s in sessions) {
-              if ((rearm ||
-                      warning.value != null ||
-                      pending[s.alarmId] != s.payload) &&
-                  s.remaining(clock()) > 0) {
-                await alerts.schedule(s);
-              }
-            }
-          }
-          warning.value = null;
+          await alerts.cancel(entry.key);
         } catch (error) {
-          warning.value = describe(error);
+          failure ??= error;
         }
-        _refresh();
-      });
+      }
+    }
+    if (request || sessions.any((s) => s.remaining(clock()) > 0)) {
+      try {
+        await alerts.check(request: request);
+        for (final s in sessions) {
+          if ((rearm ||
+                  warning.value != null ||
+                  pending[s.alarmId] != s.payload) &&
+              s.remaining(clock()) > 0) {
+            try {
+              await alerts.schedule(s);
+            } catch (error) {
+              failure ??= error;
+            }
+          }
+        }
+      } catch (error) {
+        failure = error;
+      }
+    }
+    warning.value = failure == null ? null : describe(failure);
+    _refresh();
+  }
 
   static String describe(Object error) => error is AlertProblem
       ? error.message
@@ -171,7 +190,13 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     try {
       await _db.stop(s, discard: discard);
     } catch (_) {
-      if (s.remaining(clock()) > 0) await alerts.schedule(s);
+      if (s.remaining(clock()) > 0) {
+        try {
+          await alerts.schedule(s);
+        } catch (error) {
+          warning.value = describe(error);
+        }
+      }
       rethrow;
     }
     if (discard) {
@@ -182,7 +207,9 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     _refresh();
   });
 
-  Future<void> advance(Session s) => _serialize(() async {
+  Future<void> advance(Session s) => _serialize(() => _advance(s));
+
+  Future<void> _advance(Session s) async {
     final index = sessions.indexOf(s);
     if (index < 0 || s.remaining(clock()) > 0) return;
     if (s.last) {
@@ -199,21 +226,22 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     }
     _refresh();
     await _cleanUp(s);
-  });
-
-  Future<void> respond(int? id, String? payload, String? action) async {
-    for (final s in sessions) {
-      if (s.alarmId == id &&
-          s.payload == payload &&
-          s.action == action &&
-          s.deadline != null) {
-        try {
-          await advance(s);
-        } catch (error) {
-          warning.value = describe(error);
-        }
-        return;
-      }
-    }
   }
+
+  Future<void> respond(int? id, String? payload, String? action) =>
+      _serialize(() async {
+        for (final s in sessions) {
+          if (s.alarmId == id &&
+              s.payload == payload &&
+              s.action == action &&
+              s.deadline != null) {
+            try {
+              await _advance(s);
+            } catch (error) {
+              warning.value = describe(error);
+            }
+            return;
+          }
+        }
+      });
 }

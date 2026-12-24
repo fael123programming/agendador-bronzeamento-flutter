@@ -16,6 +16,8 @@ class FakeAlerts implements Alerts {
   final scheduled = <int, Session>{};
   bool denied = false, fail = false;
   int calls = 0;
+  bool failPending = false;
+  int? failScheduleId, failCancelId;
   @override
   Future<void> check({required bool request}) async {
     if (denied) throw const AlertProblem('Sem permissão');
@@ -24,16 +26,20 @@ class FakeAlerts implements Alerts {
   @override
   Future<void> schedule(Session session) async {
     calls++;
+    if (session.alarmId == failScheduleId) throw StateError('Alarme inválido');
     scheduled[session.alarmId] = session;
     if (fail) throw StateError('Falha de agendamento');
   }
 
   @override
-  Future<Map<int, String?>> pending() async => {
-    for (final s in scheduled.values) s.alarmId: s.payload,
-  };
+  Future<Map<int, String?>> pending() async {
+    if (failPending) throw StateError('Falha ao consultar alarmes');
+    return {for (final s in scheduled.values) s.alarmId: s.payload};
+  }
+
   @override
   Future<void> cancel(int id) async {
+    if (id == failCancelId) throw StateError('Erro ao cancelar');
     scheduled.remove(id);
   }
 }

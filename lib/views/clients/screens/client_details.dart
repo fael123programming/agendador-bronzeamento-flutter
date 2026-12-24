@@ -141,78 +141,82 @@ class _ClientDetailsState extends State<ClientDetails> {
       width: 540,
       child: Form(
         key: form,
-        child: ListView(
+        // Mantenha os validadores montados mesmo quando o teclado reduzir a área visível.
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          children: [
-            Center(
-              child: InkWell(
-                onTap: photo,
-                customBorder: const CircleBorder(),
-                child: CircleAvatar(
-                  radius: 48,
-                  foregroundImage: picture == null
-                      ? null
-                      : MemoryImage(picture!),
-                  onForegroundImageError: picture == null ? null : (_, __) {},
-                  child: const Icon(Icons.add_a_photo_outlined, size: 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: InkWell(
+                  onTap: photo,
+                  customBorder: const CircleBorder(),
+                  child: CircleAvatar(
+                    radius: 48,
+                    foregroundImage: picture == null
+                        ? null
+                        : MemoryImage(picture!),
+                    onForegroundImageError: picture == null ? null : (_, __) {},
+                    child: const Icon(Icons.add_a_photo_outlined, size: 32),
+                  ),
                 ),
               ),
-            ),
-            Center(
-              child: TextButton(
-                onPressed: photo,
-                child: Text(
-                  picture == null ? 'Adicionar foto' : 'Alterar foto',
+              Center(
+                child: TextButton(
+                  onPressed: photo,
+                  child: Text(
+                    picture == null ? 'Adicionar foto' : 'Alterar foto',
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              initialValue: name,
-              onChanged: (v) => name = v,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Nome',
-                prefixIcon: Icon(Icons.person_outline),
+              const SizedBox(height: 16),
+              TextFormField(
+                initialValue: name,
+                onChanged: (v) => name = v,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nome',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+                textInputAction: TextInputAction.next,
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Informe o nome.' : null,
               ),
-              textInputAction: TextInputAction.next,
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Informe o nome.' : null,
-            ),
-            const SizedBox(height: 18),
-            TextFormField(
-              initialValue: phone,
-              onChanged: (v) => phone = v,
-              keyboardType: TextInputType.phone,
-              inputFormatters: [BrPhoneNumberFormatter()],
-              validator: Validator.validatePhoneNumber,
-              decoration: const InputDecoration(
-                labelText: 'Telefone',
-                hintText: '(00) 00000-0000',
-                prefixIcon: Icon(Icons.phone_outlined),
+              const SizedBox(height: 18),
+              TextFormField(
+                initialValue: phone,
+                onChanged: (v) => phone = v,
+                keyboardType: TextInputType.phone,
+                inputFormatters: [BrPhoneNumberFormatter()],
+                validator: Validator.validatePhoneNumber,
+                decoration: const InputDecoration(
+                  labelText: 'Telefone',
+                  hintText: '(00) 00000-0000',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                textInputAction: TextInputAction.next,
               ),
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: 18),
-            TextFormField(
-              initialValue: notes,
-              onChanged: (v) => notes = v,
-              minLines: 3,
-              maxLines: 6,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Observações',
-                alignLabelWithHint: true,
-                helperText: 'Exibidas antes de iniciar uma maca.',
+              const SizedBox(height: 18),
+              TextFormField(
+                initialValue: notes,
+                onChanged: (v) => notes = v,
+                minLines: 3,
+                maxLines: 6,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Observações',
+                  alignLabelWithHint: true,
+                  helperText: 'Exibidas antes de iniciar uma maca.',
+                ),
               ),
-            ),
-            const SizedBox(height: 26),
-            FilledButton.icon(
-              onPressed: saving ? null : save,
-              icon: const Icon(Icons.check_rounded),
-              label: const Text('Salvar cliente'),
-            ),
-          ],
+              const SizedBox(height: 26),
+              FilledButton.icon(
+                onPressed: saving ? null : save,
+                icon: const Icon(Icons.check_rounded),
+                label: const Text('Salvar cliente'),
+              ),
+            ],
+          ),
         ),
       ),
     ),

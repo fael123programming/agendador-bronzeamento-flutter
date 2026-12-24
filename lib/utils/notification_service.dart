@@ -171,14 +171,7 @@ class NotificationService implements Alerts {
     final title =
         'Maca ${session.bed} • ${session.last ? "Fim do bronze" : "Hora de virar"}';
     final body = 'Virada ${session.turn} de ${session.turns} concluída.';
-    var end = session.deadline!.toUtc();
-    // UNCalendarNotificationTrigger descarta as frações de segundo.
-    if (ios) {
-      end = DateTime.fromMillisecondsSinceEpoch(
-        ((end.millisecondsSinceEpoch + 999) ~/ 1000) * 1000,
-        isUtc: true,
-      );
-    }
+    final end = session.deadline!.toUtc();
     if (!end.isAfter(DateTime.now())) {
       await _plugin.show(
         session.alarmId,
@@ -189,11 +182,23 @@ class NotificationService implements Alerts {
       );
       return;
     }
+    // O plugin Android serializa scheduledDateTime sem frações. O gatilho
+    // de calendário no iOS também tem precisão de segundos. Nunca antecipe.
+    final scheduled = end.millisecond == 0 && end.microsecond == 0
+        ? end
+        : DateTime.utc(
+            end.year,
+            end.month,
+            end.day,
+            end.hour,
+            end.minute,
+            end.second + 1,
+          );
     await _plugin.zonedSchedule(
       session.alarmId,
       title,
       body,
-      tz.TZDateTime.from(end, tz.UTC),
+      tz.TZDateTime.from(scheduled, tz.UTC),
       details,
       androidScheduleMode: AndroidScheduleMode.alarmClock,
       payload: session.payload,

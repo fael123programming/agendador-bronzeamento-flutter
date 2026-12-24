@@ -16,6 +16,92 @@ void main() {
   tearDown(() => f.dispose());
 
   test(
+    'consulta indisponível tenta repor alarmes sem ignorar a permissão',
+    () async {
+      await f.timers.start(1, defaults());
+      final s = f.timers.sessions.single;
+      f.alerts.scheduled.clear();
+      f.alerts.failPending = true;
+      f.alerts.denied = true;
+      await f.timers.reconcile();
+      expect(f.alerts.scheduled, isEmpty);
+      expect(f.timers.warning.value, 'Sem permissão');
+      f.alerts.denied = false;
+      await f.timers.reconcile();
+      expect(f.alerts.scheduled[s.alarmId], s);
+      expect(f.timers.warning.value, isNotNull);
+      f.alerts.failPending = false;
+      await f.timers.reconcile();
+      expect(f.timers.warning.value, isNull);
+    },
+  );
+
+  test('falha de uma maca não impede a recuperação das demais', () async {
+    await f.timers.start(1, defaults());
+    await f.timers.start(2, defaults());
+    final first = f.timers.sessions.first;
+    final second = f.timers.sessions.last;
+    f.alerts.scheduled.clear();
+    f.alerts.failScheduleId = first.alarmId;
+    await f.timers.reconcile();
+    expect(f.alerts.scheduled.keys, [second.alarmId]);
+    expect(f.timers.warning.value, isNotNull);
+    f.alerts.failScheduleId = null;
+    await f.timers.reconcile();
+    expect(f.alerts.scheduled, hasLength(2));
+    expect(f.timers.warning.value, isNull);
+  });
+
+  test('falha ao remover órfão não bloqueia um alarme necessário', () async {
+    await f.timers.start(1, defaults());
+    final s = f.timers.sessions.single;
+    final orphan = s.withTurn(2, s.deadline);
+    f.alerts.scheduled
+      ..clear()
+      ..[orphan.alarmId] = orphan;
+    f.alerts.failCancelId = orphan.alarmId;
+    await f.timers.reconcile();
+    expect(f.alerts.scheduled[s.alarmId], s);
+    expect(f.timers.warning.value, isNotNull);
+  });
+
+  test('ação recebida durante a restauração é processada uma vez', () async {
+    await f.timers.start(1, defaults(turns: 1));
+    final s = f.timers.sessions.single;
+    f.time = s.deadline!;
+    f.timers.sessions.clear();
+    await Future.wait([
+      f.timers.restore(),
+      f.timers.respond(s.alarmId, s.payload, s.action),
+      f.timers.respond(s.alarmId, s.payload, s.action),
+    ]);
+    expect(f.history.bronzes, hasLength(1));
+    expect(await f.db.sessions(), isEmpty);
+  });
+
+  test(
+    'avisa se a persistência falhar e o alarme não for recuperado',
+    () async {
+      await f.timers.start(1, defaults());
+      final s = f.timers.sessions.single;
+      await (await f.db.database).execute("""
+      CREATE TRIGGER falha BEFORE DELETE ON ActiveSession
+      BEGIN SELECT RAISE(ABORT, 'falha de escrita'); END
+    """);
+      f.alerts.failScheduleId = s.alarmId;
+      await expectLater(
+        f.timers.stop(s, discard: true),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(f.timers.warning.value, isNotNull);
+      expect(await f.db.sessions(), hasLength(1));
+      f.alerts.failScheduleId = null;
+      await f.timers.reconcile();
+      expect(f.alerts.scheduled[s.alarmId], s);
+    },
+  );
+
+  test(
     'exibe o tempo inicial, arredonda para cima e encerra no instante exato',
     () async {
       await f.timers.start(1, defaults());

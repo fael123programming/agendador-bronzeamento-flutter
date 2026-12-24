@@ -125,6 +125,14 @@ void main() {
       expect((await db.selectAllBronzes()).single.price, Decimal.parse('49.9'));
       expect((await db.selectAllClients()).single.bronzes.value, 1);
       expect(find.text('Nenhuma maca em uso'), findsOneWidget);
+
+      final backup = '${temp.path}/copia.db';
+      await db.exportTo(backup);
+      await db.deleteYear(session.startedAt.year);
+      expect(await db.selectAllBronzes(), isEmpty);
+      await db.importFrom(backup);
+      expect((await db.selectAllBronzes()).single.price, Decimal.parse('49.9'));
+      expect((await db.selectAllClients()).single.bronzes.value, 1);
     },
   );
 }
