@@ -12,7 +12,7 @@ class About extends StatelessWidget {
         padding: const EdgeInsets.all(18),
         children: [
           const SunPanel(
-            label: 'VERSÃO 2.1.0',
+            label: 'VERSÃO 2.2.0',
             title: 'Fabi Bronze',
             subtitle: 'Gestão de macas, clientes e bronzes.',
           ),

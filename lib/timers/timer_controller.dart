@@ -48,7 +48,10 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
     _refresh();
-    if (_visible && sessions.isNotEmpty) unawaited(reconcile());
+    // A remoção do último aviso pode falhar mesmo depois de salvar o bronze.
+    if (_visible && (sessions.isNotEmpty || warning.value != null)) {
+      unawaited(reconcile());
+    }
   }
 
   // O relógio da interface nunca entrega notificações nem contabiliza viradas.
@@ -79,11 +82,20 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   Future<void> reconcile({bool rearm = false, bool request = false}) =>
       _serialize(() => _reconcile(rearm: rearm, request: request));
 
+  Future<Set<int>?> _ringing() async {
+    final service = alerts;
+    if (service is RepeatingAlerts) return service.ringing();
+    return null;
+  }
+
   Future<void> _reconcile({bool rearm = false, bool request = false}) async {
     Object? failure;
     Map<int, String?> pending = const {};
     try {
-      pending = await alerts.pending();
+      final service = alerts;
+      pending = service is RepeatingAlerts
+          ? await service.pending(includeRinging: true)
+          : await service.pending();
     } catch (error) {
       // Sem inventário, os mesmos IDs permitem repor os alarmes das macas.
       failure = error;
@@ -102,19 +114,39 @@ class TimerController extends GetxController with WidgetsBindingObserver {
         }
       }
     }
-    if (request || sessions.any((s) => s.remaining(clock()) > 0)) {
+    final time = clock();
+    final due = sessions.where(
+      (s) => s.deadline != null && s.remaining(time) == 0,
+    );
+    Set<int>? ringing;
+    if (due.isNotEmpty) {
+      try {
+        ringing = await _ringing();
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    final missing = {
+      if (ringing != null)
+        for (final s in due)
+          if (!ringing.contains(s.alarmId)) s.alarmId,
+    };
+    if (request ||
+        missing.isNotEmpty ||
+        sessions.any((s) => s.remaining(time) > 0)) {
       try {
         await alerts.check(request: request);
         for (final s in sessions) {
-          if ((rearm ||
-                  warning.value != null ||
-                  pending[s.alarmId] != s.payload) &&
-              s.remaining(clock()) > 0) {
-            try {
-              await alerts.schedule(s);
-            } catch (error) {
-              failure ??= error;
-            }
+          final needsRepair =
+              rearm || warning.value != null || pending[s.alarmId] != s.payload;
+          if (!missing.contains(s.alarmId) &&
+              !(needsRepair && s.remaining(time) > 0)) {
+            continue;
+          }
+          try {
+            await alerts.schedule(s);
+          } catch (error) {
+            failure ??= error;
           }
         }
       } catch (error) {
@@ -186,16 +218,19 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   Future<void> stop(Session s, {required bool discard}) => _serialize(() async {
     final index = sessions.indexOf(s);
     if (index < 0 || (!discard && s.remaining(clock()) == 0)) return;
-    await alerts.cancel(s.alarmId);
     try {
+      await alerts.cancel(s.alarmId);
       await _db.stop(s, discard: discard);
     } catch (_) {
-      if (s.remaining(clock()) > 0) {
-        try {
+      try {
+        if (s.remaining(clock()) > 0 ||
+            (s.deadline != null &&
+                (await _ringing())?.contains(s.alarmId) == false)) {
+          await alerts.check(request: false);
           await alerts.schedule(s);
-        } catch (error) {
-          warning.value = describe(error);
         }
+      } catch (error) {
+        warning.value = describe(error);
       }
       rethrow;
     }

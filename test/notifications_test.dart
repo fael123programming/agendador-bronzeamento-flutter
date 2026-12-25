@@ -9,6 +9,60 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+  const alarms = MethodChannel('fabi_bronze/alarms');
+
+  test('a migração só retira o aviso antigo após armar o substituto', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    AndroidFlutterLocalNotificationsPlugin.registerWith();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final start = DateTime.now().toUtc();
+    final s = Session(
+      id: 1,
+      clientId: 8,
+      bed: 2,
+      seconds: 120,
+      turns: 2,
+      turn: 1,
+      price: Decimal.zero,
+      startedAt: start,
+      deadline: start.add(const Duration(minutes: 2)),
+    );
+    final order = <String>[];
+    var denied = true;
+    messenger.setMockMethodCallHandler(alarms, (call) async {
+      if (call.method == 'pending') return {};
+      if (call.method == 'schedule') {
+        order.add('novo');
+        if (denied) throw PlatformException(code: 'alarm');
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'initialize') return true;
+      if (call.method == 'pendingNotificationRequests') {
+        return [
+          {'id': s.alarmId, 'payload': s.payload},
+        ];
+      }
+      if (call.method == 'cancel') order.add('remover antigo');
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(alarms, null);
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+    final alerts = NotificationService();
+    await alerts.init((_) {});
+    expect((await alerts.pending())[s.alarmId], s.payload);
+    await expectLater(alerts.schedule(s), throwsA(isA<PlatformException>()));
+    expect(order, ['novo']);
+    denied = false;
+    await alerts.schedule(s);
+    await alerts.schedule(s);
+    expect(order, ['novo', 'novo', 'remover antigo', 'novo']);
+  });
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     test(
@@ -24,6 +78,18 @@ void main() {
         final messenger =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         final schedules = <Map<Object?, Object?>>[];
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(alarms, (call) async {
+          calls.add(call.method);
+          if (call.method == 'schedule') {
+            schedules.add(call.arguments as Map<Object?, Object?>);
+          }
+          if (call.method == 'pending') {
+            return call.arguments == true ? {5: 'maca/1/1/123'} : {};
+          }
+          if (call.method == 'ringing') return [5];
+          return null;
+        });
         messenger.setMockMethodCallHandler(channel, (call) async {
           if (call.method == 'initialize') return android;
           if (call.method == 'pendingNotificationRequests') return [];
@@ -33,6 +99,7 @@ void main() {
           return null;
         });
         addTearDown(() {
+          messenger.setMockMethodCallHandler(alarms, null);
           messenger.setMockMethodCallHandler(channel, null);
           debugDefaultTargetPlatformOverride = null;
         });
@@ -61,17 +128,39 @@ void main() {
           );
           await alerts.schedule(s);
           final data = schedules.removeLast();
-          expect(data['timeZoneName'], 'UTC');
           expect(data['payload'], s.payload);
-          final date = android
-              ? "${data['scheduledDateTime']}Z"
-              : data['scheduledDateTimeISO8601'] as String;
-          final native = DateTime.parse(date);
-          expect(
-            native,
-            fraction == 0 ? second : second.add(const Duration(seconds: 1)),
-          );
+          final DateTime native;
+          if (android) {
+            expect(data['action'], 'next');
+            expect(data['label'], 'Próxima virada');
+            native = DateTime.fromMillisecondsSinceEpoch(
+              data['at'] as int,
+              isUtc: true,
+            );
+            expect(
+              native.difference(end).inMicroseconds,
+              inInclusiveRange(0, 999),
+            );
+          } else {
+            expect(data['timeZoneName'], 'UTC');
+            native = DateTime.parse(data['scheduledDateTimeISO8601'] as String);
+            expect(
+              native,
+              fraction == 0 ? second : second.add(const Duration(seconds: 1)),
+            );
+          }
           expect(s.remaining(native), 0);
+        }
+        expect(await alerts.pending(), isEmpty);
+        final active = await alerts.pending(includeRinging: true);
+        expect(await alerts.ringing(), android ? {5} : null);
+        await alerts.cancel(5);
+        if (android) {
+          expect(active[5], 'maca/1/1/123');
+          expect(calls.where((c) => c == 'schedule'), hasLength(4));
+          expect(calls.last, 'cancel');
+        } else {
+          expect(calls, isEmpty);
         }
       },
     );

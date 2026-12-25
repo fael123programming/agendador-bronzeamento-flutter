@@ -107,7 +107,9 @@ class _BedDetailsState extends State<BedDetails> {
               const SizedBox(height: 22),
               Text(
                 error ??
-                    'Para avisar com a tela bloqueada, o app precisa de notificações e alarmes. A próxima virada só começa após sua confirmação.',
+                    (Theme.of(context).platform == TargetPlatform.android
+                        ? 'Mesmo com a tela bloqueada, o alarme toca até você confirmar a virada ou cancelar a maca. Confira o volume de alarmes do celular.'
+                        : 'Para avisar com a tela bloqueada, o app precisa de notificações. A próxima virada só começa após sua confirmação.'),
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: error == null
                       ? null

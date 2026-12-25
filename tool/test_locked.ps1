@@ -7,18 +7,40 @@ function Invoke-TestDevice {
     & $Adb -s $Device @args
     if ($LASTEXITCODE -ne 0) { throw "Falha no adb ($args)" }
 }
+function Wait-DeviceDeadline([long]$Deadline) {
+    # O relógio do AVD pode avançar mais devagar que o do host durante o Doze.
+    $timeout = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $remaining = $Deadline - [long](Invoke-TestDevice shell date '+%s%3N')
+        if ($remaining -le 0) { return }
+        if ($timeout.Elapsed.TotalSeconds -gt 60) { throw 'Relógio do emulador não avançou.' }
+        Start-Sleep -Milliseconds ([Math]::Min(1000, [int]$remaining))
+    } while ($true)
+}
 $avd = Invoke-TestDevice emu avd name
 if ($avd -notcontains 'FabiBronzeTest') { throw 'Use um AVD dedicado chamado FabiBronzeTest.' }
-if (-not (Invoke-TestDevice shell pm list packages $package)) {
-    flutter --no-version-check build apk --debug --no-pub --target-platform android-x64 -t integration_test/alarms_test.dart
-    if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o teste.' }
-    Invoke-TestDevice install -r build/app/outputs/flutter-apk/app-debug.apk
-}
+flutter --no-version-check build apk --debug --target-platform android-x64 -t integration_test/alarms_test.dart
+if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o teste.' }
+Invoke-TestDevice install -r build/app/outputs/flutter-apk/app-debug.apk
 Invoke-TestDevice shell pm grant $package android.permission.POST_NOTIFICATIONS
 Invoke-TestDevice shell appops set $package SCHEDULE_EXACT_ALARM allow
 Invoke-TestDevice shell input keyevent KEYCODE_WAKEUP
 Invoke-TestDevice shell wm dismiss-keyguard
-$verified = $false
+function Wait-TestMessage([string]$Pattern) {
+    $timeout = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $lines = Invoke-TestDevice shell logcat -d --pid=$appPid -v raw 'flutter:I' '*:S'
+        foreach ($line in $lines) {
+            if ($line -match $Pattern) { return $Matches[1] }
+            if ($line -match 'FABIBRONZE_DONE false') { break }
+        }
+        if ($timeout.Elapsed.TotalSeconds -gt 90 -or ($lines -match 'FABIBRONZE_DONE false')) {
+            $lines | Select-Object -Last 35 | Out-Host
+            throw "Teste interrompido ou com falha, aguardando $Pattern"
+        }
+        Start-Sleep -Milliseconds 350
+    } while ($true)
+}
 $deep = Invoke-TestDevice shell dumpsys deviceidle enabled deep
 $light = Invoke-TestDevice shell dumpsys deviceidle enabled light
 $minimum = Invoke-TestDevice shell device_config get device_idle min_time_to_alarm
@@ -33,37 +55,49 @@ try {
     # Antecipe a saída do Doze em 1 a 2 segundos em vez de 2 a 15 minutos.
     Invoke-TestDevice shell device_config put alarm_manager min_device_idle_fuzz 1000
     Invoke-TestDevice shell device_config put alarm_manager max_device_idle_fuzz 2000
-    flutter --no-version-check test integration_test/alarms_test.dart -d $Device --no-pub -r expanded | ForEach-Object {
-        Write-Output $_
-        if ($_ -match 'FABIBRONZE_ARMED') {
-            $clock = [Diagnostics.Stopwatch]::StartNew()
-            Invoke-TestDevice shell dumpsys battery unplug
-            Invoke-TestDevice shell input keyevent KEYCODE_SLEEP
-            Start-Sleep -Seconds 1
-            Invoke-TestDevice shell dumpsys deviceidle force-idle
-            Start-Sleep -Seconds 4
-            $state = Invoke-TestDevice shell dumpsys deviceidle get deep
-            Write-Output "Doze: $state"
-            if ($state -ne 'IDLE') { throw 'O emulador não entrou em Doze.' }
-            Start-Sleep -Milliseconds ([Math]::Max(0, 16000 - [int]$clock.ElapsedMilliseconds))
-            $first = (Invoke-TestDevice shell dumpsys notification) -match "NotificationRecord\(.*pkg=$package "
-            if (-not ($first -match 'id=200005 ') -or ($first -match 'id=200009 ')) { throw 'O primeiro alarme chegou fora de hora.' }
-            Start-Sleep -Milliseconds ([Math]::Max(0, 21000 - [int]$clock.ElapsedMilliseconds))
-            $power = Invoke-TestDevice shell dumpsys power
-            if (-not ($power -match 'mWakefulness=Asleep|mWakefulness=Dozing')) { throw 'A tela não está em suspensão.' }
-            $records = (Invoke-TestDevice shell dumpsys notification) -match "NotificationRecord\(.*pkg=$package "
-            $records | Select-Object -First 4
-            foreach ($id in 200005,200009) {
-                if (-not ($records -match "id=$id ")) { throw "Alerta $id ausente com a tela apagada." }
-            }
-            if ($records -match 'id=200013 ') { throw 'O alarme cancelado disparou.' }
-            $verified = $true
-            Invoke-TestDevice shell dumpsys deviceidle unforce
-            Invoke-TestDevice shell input keyevent KEYCODE_WAKEUP
-            Invoke-TestDevice shell wm dismiss-keyguard
-        }
+    # Em Doze a conexão do depurador pode cair e desinstalar o app antes do disparo.
+    # Execute os mesmos testes no próprio AVD e valide o resultado do binding.
+    Invoke-TestDevice shell am start -W -S -n "$package/.MainActivity"
+    $appPid = Invoke-TestDevice shell pidof $package
+    if (-not $appPid) { throw 'O APK de teste não iniciou.' }
+    $start = [long](Wait-TestMessage 'FABIBRONZE_ARMED (\d+)')
+    Invoke-TestDevice shell dumpsys battery unplug
+    Invoke-TestDevice shell input keyevent KEYCODE_SLEEP
+    Start-Sleep -Seconds 1
+    Invoke-TestDevice shell dumpsys deviceidle force-idle
+    Start-Sleep -Seconds 4
+    $state = Invoke-TestDevice shell dumpsys deviceidle get deep
+    Write-Output "Doze: $state"
+    if ($state -ne 'IDLE') { throw 'O emulador não entrou em Doze.' }
+    Wait-DeviceDeadline ($start + 26000)
+    Write-Output "Primeira verificação em $([long](Invoke-TestDevice shell date '+%s%3N') - $start) ms"
+    $first = @((Invoke-TestDevice shell dumpsys notification) -match "NotificationRecord\(.*pkg=$package ")
+    $first | Select-Object -First 3
+    $onTime = ($first -match 'id=200005 ') -and -not ($first -match 'id=200009 ')
+    Wait-DeviceDeadline ($start + 31000)
+    $power = Invoke-TestDevice shell dumpsys power
+    if (-not ($power -match 'mWakefulness=Asleep|mWakefulness=Dozing')) { throw 'A tela não está em suspensão.' }
+    $records = @((Invoke-TestDevice shell dumpsys notification) -match "NotificationRecord\(.*pkg=$package ")
+    $records | Select-Object -First 4
+    foreach ($id in 200005,200009) {
+        if (-not ($records -match "id=$id ")) { throw "Alerta $id ausente com a tela apagada." }
     }
-    if ($LASTEXITCODE -ne 0 -or -not $verified) { throw 'O teste de suspensão não passou.' }
+    if ($records -match 'id=200013 ') { throw 'O alarme cancelado disparou.' }
+    Wait-DeviceDeadline ($start + 48000)
+    $power = Invoke-TestDevice shell dumpsys power
+    if (-not ($power -match 'mWakefulness=Asleep|mWakefulness=Dozing')) { throw 'A tela foi acordada pelo alarme.' }
+    $service = Invoke-TestDevice shell dumpsys activity services "$package/.BedAlarmService"
+    if (-not ($service -match 'isForeground=true')) { throw 'O serviço de alarme não permaneceu ativo.' }
+    $audio = (Invoke-TestDevice shell dumpsys audio) -match "u/pid:\d+/$appPid state:started .*USAGE_ALARM"
+    $audio | Select-Object -First 2
+    if (-not $audio) { throw 'Não há reprodução de áudio de alarme com a tela apagada.' }
+    if (-not $onTime) { throw 'O primeiro alarme chegou fora de hora.' }
+    Invoke-TestDevice shell dumpsys deviceidle unforce
+    Invoke-TestDevice shell input keyevent KEYCODE_WAKEUP
+    Invoke-TestDevice shell wm dismiss-keyguard
+    $result = Wait-TestMessage 'FABIBRONZE_DONE (\w+ \d+)'
+    if ($result -ne 'true 2') { throw "Falha na integração: $result" }
+    Write-Output 'Os dois testes de integração passaram.'
 } finally {
     Invoke-TestDevice shell dumpsys deviceidle unforce
     if ($deep -eq '0') { Invoke-TestDevice shell dumpsys deviceidle disable deep }

@@ -1,4 +1,5 @@
 import 'package:agendador_bronzeamento/timers/session.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -14,7 +15,17 @@ abstract interface class Alerts {
   Future<Map<int, String?>> pending();
 }
 
-class NotificationService implements Alerts {
+// Uma notificação pontual já entregue não deve ser repetida na retomada.
+abstract interface class RepeatingAlerts implements Alerts {
+  @override
+  Future<Map<int, String?>> pending({bool includeRinging = false});
+
+  /// null indica que a plataforma só emite avisos pontuais.
+  Future<Set<int>?> ringing();
+}
+
+class NotificationService implements RepeatingAlerts {
+  static const _alarms = MethodChannel('fabi_bronze/alarms');
   static const _channel = AndroidNotificationChannel(
     'viradas_v1',
     'Temporizadores das macas',
@@ -23,6 +34,7 @@ class NotificationService implements Alerts {
     audioAttributesUsage: AudioAttributesUsage.alarm,
   );
   final _plugin = FlutterLocalNotificationsPlugin();
+  final _legacyIds = <int>{};
   bool _initialized = false;
   late void Function(NotificationResponse) _onTap;
 
@@ -133,8 +145,29 @@ class NotificationService implements Alerts {
 
   @override
   Future<void> schedule(Session session) async {
-    final ios = _ios != null;
-    if (ios) {
+    final title =
+        'Maca ${session.bed} • ${session.last ? "Fim do bronze" : "Hora de virar"}';
+    final body = 'Virada ${session.turn} de ${session.turns} concluída.';
+    final end = session.deadline!.toUtc();
+    if (_android != null) {
+      await _alarms.invokeMethod<void>('schedule', {
+        'id': session.alarmId,
+        'at': (end.microsecondsSinceEpoch + 999) ~/ 1000,
+        'payload': session.payload,
+        'title': title,
+        'body': body,
+        'action': session.action,
+        'label': session.actionLabel,
+      });
+      // O plugin também apaga o aviso visível com esse ID. Só o use na
+      // migração e mantenha o agendamento antigo se o Android rejeitar o novo.
+      if (_legacyIds.contains(session.alarmId)) {
+        await _plugin.cancel(session.alarmId);
+        _legacyIds.remove(session.alarmId);
+      }
+      return;
+    }
+    if (_ios != null) {
       final alarms = await pending();
       if (alarms.length >= 64 && !alarms.containsKey(session.alarmId)) {
         throw const AlertProblem(
@@ -143,23 +176,6 @@ class NotificationService implements Alerts {
       }
     }
     final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        _channel.id,
-        _channel.name,
-        channelDescription: _channel.description,
-        importance: _channel.importance,
-        priority: Priority.max,
-        category: AndroidNotificationCategory.alarm,
-        visibility: NotificationVisibility.public,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        actions: [
-          AndroidNotificationAction(
-            session.action,
-            session.actionLabel,
-            showsUserInterface: true,
-          ),
-        ],
-      ),
       iOS: DarwinNotificationDetails(
         presentAlert: true,
         presentSound: true,
@@ -168,10 +184,6 @@ class NotificationService implements Alerts {
         categoryIdentifier: session.action,
       ),
     );
-    final title =
-        'Maca ${session.bed} • ${session.last ? "Fim do bronze" : "Hora de virar"}';
-    final body = 'Virada ${session.turn} de ${session.turns} concluída.';
-    final end = session.deadline!.toUtc();
     if (!end.isAfter(DateTime.now())) {
       await _plugin.show(
         session.alarmId,
@@ -182,8 +194,7 @@ class NotificationService implements Alerts {
       );
       return;
     }
-    // O plugin Android serializa scheduledDateTime sem frações. O gatilho
-    // de calendário no iOS também tem precisão de segundos. Nunca antecipe.
+    // O gatilho de calendário do iOS tem precisão de segundos. Nunca antecipe.
     final scheduled = end.millisecond == 0 && end.microsecond == 0
         ? end
         : DateTime.utc(
@@ -206,14 +217,39 @@ class NotificationService implements Alerts {
   }
 
   @override
-  Future<Map<int, String?>> pending() async {
+  Future<Map<int, String?>> pending({bool includeRinging = false}) async {
     await _initialize();
-    return {
-      for (final notification in await _plugin.pendingNotificationRequests())
+    final requests = await _plugin.pendingNotificationRequests();
+    final result = {
+      for (final notification in requests)
         notification.id: notification.payload,
     };
+    if (_android != null) {
+      _legacyIds
+        ..clear()
+        ..addAll(result.keys);
+      final alarms = await _alarms.invokeMapMethod<int, String>(
+        'pending',
+        includeRinging,
+      );
+      if (alarms == null) throw StateError('Serviço de alarmes indisponível');
+      result.addAll(alarms);
+    }
+    return result;
   }
 
   @override
-  Future<void> cancel(int id) => _plugin.cancel(id);
+  Future<Set<int>?> ringing() async {
+    if (_android == null) return null;
+    final ids = await _alarms.invokeListMethod<int>('ringing');
+    if (ids == null) throw StateError('Serviço de alarmes indisponível');
+    return ids.toSet();
+  }
+
+  @override
+  Future<void> cancel(int id) async {
+    if (_android != null) await _alarms.invokeMethod<void>('cancel', id);
+    await _plugin.cancel(id);
+    _legacyIds.remove(id);
+  }
 }

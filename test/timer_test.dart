@@ -115,6 +115,105 @@ void main() {
     },
   );
 
+  test('ao reabrir, recupera só o toque perdido das macas vencidas', () async {
+    await f.timers.start(1, defaults());
+    await f.timers.start(2, defaults());
+    final first = f.timers.sessions.first;
+    final other = f.timers.sessions.last;
+    f.time = first.deadline!;
+    f.alerts.scheduled.remove(first.alarmId);
+    await f.reopen();
+    expect(f.alerts.scheduled[first.alarmId]?.payload, first.payload);
+    expect(f.alerts.scheduled[other.alarmId], same(other));
+    expect(f.alerts.calls, 3);
+    expect(f.history.bronzes, isEmpty);
+    await f.timers.reconcile();
+    expect(f.alerts.calls, 3);
+  });
+
+  test('um registro persistido não comprova que ainda há som', () async {
+    await f.timers.start(1, defaults());
+    final s = f.timers.sessions.single;
+    f.time = s.deadline!;
+    f.alerts.silent.add(s.alarmId);
+    f.alerts.denied = true;
+    await f.timers.reconcile();
+    expect(f.timers.warning.value, 'Sem permissão');
+    expect(f.alerts.calls, 1);
+    f.alerts.denied = false;
+    await f.timers.reconcile(request: true);
+    expect(f.alerts.calls, 2);
+    expect(f.alerts.silent, isEmpty);
+    expect(f.timers.warning.value, isNull);
+    await f.timers.reconcile();
+    expect(f.alerts.calls, 2);
+  });
+
+  test(
+    'avisos pontuais e viradas encerradas à mão não voltam a tocar',
+    () async {
+      await f.timers.start(1, defaults());
+      await f.timers.stop(f.timers.sessions.single, discard: false);
+      await f.reopen();
+      expect(f.alerts.scheduled, isEmpty);
+      f.alerts.repeating = false;
+      await f.timers.start(2, defaults());
+      f.time = f.timers.sessions.last.deadline!;
+      f.alerts.scheduled.clear();
+      await f.reopen();
+      expect(f.alerts.scheduled, isEmpty);
+      expect(f.alerts.calls, 2);
+    },
+  );
+
+  test(
+    'falha ao descartar a maca vencida não pode silenciar o alarme',
+    () async {
+      await f.timers.start(1, defaults());
+      final s = f.timers.sessions.single;
+      f.time = s.deadline!;
+      await (await f.db.database).execute("""
+      CREATE TRIGGER falha BEFORE DELETE ON ActiveSession
+      BEGIN SELECT RAISE(ABORT, 'falha de escrita'); END
+    """);
+      await expectLater(
+        f.timers.stop(s, discard: true),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect((await f.db.sessions()).single.payload, s.payload);
+      expect(f.alerts.scheduled[s.alarmId]?.payload, s.payload);
+    },
+  );
+
+  test('falha parcial do cancelamento não deixa a maca sem alerta', () async {
+    await f.timers.start(1, defaults());
+    final s = f.timers.sessions.single;
+    f.alerts.failAfterCancel = true;
+    await expectLater(f.timers.stop(s, discard: false), throwsStateError);
+    expect((await f.db.sessions()).single.payload, s.payload);
+    expect(f.alerts.scheduled[s.alarmId]?.payload, s.payload);
+  });
+
+  test('retoma a limpeza se a última maca foi salva e ainda toca', () async {
+    await f.timers.start(1, defaults(turns: 1));
+    final s = f.timers.sessions.single;
+    f.time = s.deadline!;
+    f.alerts.failCancelId = s.alarmId;
+    await f.timers.advance(s);
+    expect(f.timers.sessions, isEmpty);
+    expect(f.timers.warning.value, isNotNull);
+    expect(f.alerts.scheduled, isNotEmpty);
+    f.alerts.failCancelId = null;
+    f.timers.didChangeAppLifecycleState(AppLifecycleState.paused);
+    f.timers.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    // Enfileira uma resposta antiga para aguardar a retomada sem forçar
+    // outra reconciliação e sem repetir o lançamento no histórico.
+    await f.timers.respond(s.alarmId, s.payload, s.action);
+    expect(f.alerts.scheduled, isEmpty);
+    expect(f.timers.warning.value, isNull);
+    expect(await f.db.selectAllBronzes(), hasLength(1));
+  });
+
   test('suspensão longa sincroniza sem reiniciar ou pular viradas', () async {
     await f.timers.start(1, defaults());
     f.timers.didChangeAppLifecycleState(AppLifecycleState.paused);
