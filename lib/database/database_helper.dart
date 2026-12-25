@@ -252,6 +252,12 @@ class DatabaseHelper {
       );
       await tx.execute(_recount);
     });
+    try {
+      await db.execute('VACUUM');
+    } catch (_) {
+      // Em aparelhos quase sem espaço livre, o VACUUM pode falhar sem
+      // invalidar a exclusão já confirmada na transação.
+    }
   }
 
   // Copie só os dados permanentes, sem substituir um arquivo SQLite em uso,

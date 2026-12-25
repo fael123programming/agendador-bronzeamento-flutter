@@ -7,6 +7,7 @@ import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'support.dart';
@@ -228,4 +229,73 @@ void main() {
       },
     );
   }
+
+  testWidgets('ajustes exibe e atualiza o toque do alarme e usa hora 24h', (
+    tester,
+  ) async {
+    screen(tester, const Size(390, 844));
+    const channel = MethodChannel('fabi_bronze/alarms');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var sound = <String, Object?>{'custom': false, 'title': 'Beeps'};
+    var stopped = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'alarmSound':
+          return sound;
+        case 'pickAlarmSound':
+          sound = {'custom': true, 'title': 'Sol Nascente'};
+          return sound;
+        case 'previewAlarmSound':
+          return true;
+        case 'stopAlarmPreview':
+          stopped = true;
+          return null;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    f.timers.sessions.add(active());
+    await tester.pumpWidget(const FabiBronze());
+    await tester.pumpAndSettle();
+    // 23:59:55 + 10s = 00:00:05 no formato 24h (sem AM/PM).
+    expect(find.textContaining('Alerta às 00:00:05'), findsOneWidget);
+
+    Get.find<HomeController>().index.value = 4;
+    await tester.pumpAndSettle();
+    expect(find.text('Toque do alarme'), findsOneWidget);
+    expect(find.text('Padrão do alarme (Beeps)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Testar toque'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Parar prévia'), findsOneWidget);
+
+    // Simula término automático da prévia vindo do código nativo.
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('previewEnded'),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Testar toque'), findsOneWidget);
+
+    // Iniciar prévia e trocar de aba deve interromper a reprodução.
+    await tester.tap(find.byTooltip('Testar toque'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Parar prévia'), findsOneWidget);
+    Get.find<HomeController>().index.value = 0;
+    await tester.pumpAndSettle();
+    expect(stopped, isTrue);
+
+    Get.find<HomeController>().index.value = 4;
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Testar toque'), findsOneWidget);
+
+    await tester.tap(find.text('Toque do alarme'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sol Nascente'), findsOneWidget);
+  });
 }

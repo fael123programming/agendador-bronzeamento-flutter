@@ -237,3 +237,84 @@ class _Sunset extends CustomPainter {
   @override
   bool shouldRepaint(_Sunset oldDelegate) => false;
 }
+
+class WhatsAppIcon extends StatelessWidget {
+  const WhatsAppIcon({super.key, this.color, this.size = 24});
+  final Color? color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint =
+        color ??
+        IconTheme.of(context).color ??
+        Theme.of(context).colorScheme.onSurface;
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(painter: _WhatsAppPainter(tint)),
+    );
+  }
+}
+
+class _WhatsAppPainter extends CustomPainter {
+  const _WhatsAppPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    const center = Offset(12.0, 11.9);
+    const startAngle = 2.618; // ~150°
+    const sweepAngle = 5.585; // ~320°
+
+    final bubble = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addArc(
+        Rect.fromCircle(center: center, radius: 9.9),
+        startAngle,
+        sweepAngle,
+      )
+      ..lineTo(2.1, 21.9)
+      ..close()
+      ..addArc(
+        Rect.fromCircle(center: center, radius: 8.2),
+        startAngle,
+        sweepAngle,
+      )
+      ..lineTo(4.35, 19.65)
+      ..close();
+    canvas.drawPath(bubble, paint);
+
+    final phone = Path()
+      ..moveTo(9.1, 7.4)
+      ..lineTo(8.6, 7.4)
+      ..quadraticBezierTo(7.5, 7.5, 7.5, 8.7)
+      ..lineTo(7.5, 9.6)
+      ..cubicTo(7.5, 13.0, 11.0, 16.5, 14.4, 16.5)
+      ..lineTo(15.3, 16.5)
+      ..quadraticBezierTo(16.5, 16.5, 16.6, 15.4)
+      ..lineTo(16.6, 14.9)
+      ..quadraticBezierTo(16.6, 14.5, 16.2, 14.3)
+      ..lineTo(14.5, 13.5)
+      ..quadraticBezierTo(14.0, 13.3, 13.6, 13.7)
+      ..lineTo(13.1, 14.3)
+      ..cubicTo(11.8, 13.7, 10.3, 12.2, 9.7, 10.9)
+      ..lineTo(10.3, 10.4)
+      ..quadraticBezierTo(10.7, 10.0, 10.5, 9.5)
+      ..lineTo(9.7, 7.8)
+      ..quadraticBezierTo(9.5, 7.4, 9.1, 7.4)
+      ..close();
+    canvas.drawPath(phone, paint);
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_WhatsAppPainter oldDelegate) => oldDelegate.color != color;
+}

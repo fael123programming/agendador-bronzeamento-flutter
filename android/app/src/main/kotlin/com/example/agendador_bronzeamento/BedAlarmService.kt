@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -108,9 +109,24 @@ class BedAlarmService : Service() {
             .setSilent(silent)
             .build()
 
-    private fun play(fallback: Boolean = false) {
-        val uri = if (fallback) Settings.System.DEFAULT_NOTIFICATION_URI
-                  else Settings.System.DEFAULT_ALARM_ALERT_URI
+    fun reloadSound() {
+        if (player != null) {
+            releaseAudio()
+            play()
+        }
+    }
+
+    private fun play(
+        candidates: List<Uri> = BedAlarmSound.candidates(this),
+        index: Int = 0,
+    ) {
+        if (index == 0) MainActivity.stopActivePreview()
+        if (index >= candidates.size) {
+            // Se nenhum toque carregar, preserve o aviso sonoro comum.
+            notifyOnce(BedAlarms(this).all().filter { it.id in displayed })
+            return
+        }
+        val uri = candidates[index]
         try {
             val audio = MediaPlayer()
             player = audio
@@ -121,7 +137,7 @@ class BedAlarmService : Service() {
             audio.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
             audio.setOnErrorListener { failed, what, extra ->
                 Log.w("BedAlarms", "Erro de áudio: $what/$extra")
-                if (player === failed) recoverAudio(fallback)
+                if (player === failed) recoverAudio(candidates, index)
                 true
             }
             audio.setOnPreparedListener { ready ->
@@ -131,7 +147,7 @@ class BedAlarmService : Service() {
                         ready.start()
                     } catch (error: IllegalStateException) {
                         Log.w("BedAlarms", "Falha ao iniciar o toque", error)
-                        recoverAudio(fallback)
+                        recoverAudio(candidates, index)
                     }
                 }
             }
@@ -139,18 +155,13 @@ class BedAlarmService : Service() {
             audio.prepareAsync()
         } catch (error: Exception) {
             Log.w("BedAlarms", "Toque indisponível", error)
-            recoverAudio(fallback)
+            recoverAudio(candidates, index)
         }
     }
 
-    private fun recoverAudio(fallback: Boolean) {
+    private fun recoverAudio(candidates: List<Uri>, index: Int) {
         releaseAudio()
-        if (!fallback) {
-            play(fallback = true)
-            return
-        }
-        // Se nem o toque alternativo carregar, preserve o aviso sonoro comum.
-        notifyOnce(BedAlarms(this).all().filter { it.id in displayed })
+        play(candidates, index + 1)
     }
 
     private fun releaseAudio() {

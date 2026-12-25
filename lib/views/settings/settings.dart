@@ -1,23 +1,140 @@
+import 'dart:async';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/about/about.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/database/database.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/default_values/default_values.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-class Settings extends StatelessWidget {
+class Settings extends StatefulWidget {
   const Settings({super.key});
+  @override
+  State<Settings> createState() => _SettingsState();
+}
+
+class _SettingsState extends State<Settings> with WidgetsBindingObserver {
+  AlarmSound sound = const AlarmSound(custom: false);
+  bool previewing = false;
+  bool togglingPreview = false;
+  bool picking = false;
+  Worker? _tabWorker;
+
+  bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isAndroid) return;
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.setPreviewEndedHandler(() {
+      if (mounted && previewing) setState(() => previewing = false);
+    });
+    if (Get.isRegistered<HomeController>()) {
+      final home = Get.find<HomeController>();
+      _tabWorker = ever<int>(home.index, (tab) {
+        if (tab == 4) {
+          _loadSound();
+        } else if (previewing) {
+          setState(() => previewing = false);
+          unawaited(NotificationService.stopAlarmPreview());
+        }
+      });
+    }
+    _loadSound();
+  }
+
+  @override
+  void dispose() {
+    _tabWorker?.dispose();
+    if (_isAndroid) {
+      WidgetsBinding.instance.removeObserver(this);
+      NotificationService.setPreviewEndedHandler(null);
+      if (previewing) unawaited(NotificationService.stopAlarmPreview());
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadSound();
+  }
+
+  Future<void> _loadSound() async {
+    try {
+      final current = await NotificationService.alarmSound();
+      if (mounted) setState(() => sound = current);
+    } catch (_) {
+      // Mantém o rótulo padrão caso o aparelho não forneça o título do toque.
+    }
+  }
+
+  Future<void> _pickSound() async {
+    if (picking) return;
+    setState(() {
+      picking = true;
+      previewing = false;
+    });
+    try {
+      final chosen = await NotificationService.pickAlarmSound();
+      if (!mounted) return;
+      if (chosen != null) {
+        setState(() => sound = chosen);
+        message(context, 'Toque do alarme atualizado.');
+      }
+    } catch (_) {
+      if (mounted) {
+        message(context, 'Não foi possível abrir os toques de alarme.');
+      }
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  Future<void> _togglePreview() async {
+    if (togglingPreview || picking) return;
+    if (previewing) {
+      setState(() => previewing = false);
+      await NotificationService.stopAlarmPreview();
+      return;
+    }
+    togglingPreview = true;
+    try {
+      final started = await NotificationService.previewAlarmSound();
+      final onSettings =
+          !Get.isRegistered<HomeController>() ||
+          Get.find<HomeController>().index.value == 4;
+      if (!mounted || picking || !onSettings) {
+        if (started) unawaited(NotificationService.stopAlarmPreview());
+        return;
+      }
+      if (started) {
+        setState(() => previewing = true);
+      } else {
+        message(context, 'Não foi possível reproduzir o toque.');
+      }
+    } catch (_) {
+      if (mounted) message(context, 'Não foi possível reproduzir o toque.');
+    } finally {
+      togglingPreview = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final timers = Get.find<TimerController>();
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
     Widget option(
       IconData icon,
       String title,
       String detail,
-      VoidCallback onTap,
-    ) => Padding(
+      VoidCallback onTap, {
+      Widget? trailing,
+    }) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Card(
         clipBehavior: Clip.antiAlias,
@@ -29,7 +146,7 @@ class Settings extends StatelessWidget {
           leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
           title: Text(title),
           subtitle: Text(detail),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: trailing ?? const Icon(Icons.chevron_right),
           onTap: onTap,
         ),
       ),
@@ -49,6 +166,28 @@ class Settings extends StatelessWidget {
                 () => openPage(context, const DefaultValues()),
               );
             }),
+            if (isAndroid)
+              option(
+                Icons.alarm_outlined,
+                'Toque do alarme',
+                sound.label,
+                _pickSound,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: previewing ? 'Parar prévia' : 'Testar toque',
+                      onPressed: picking ? null : _togglePreview,
+                      icon: Icon(
+                        previewing
+                            ? Icons.stop_rounded
+                            : Icons.volume_up_outlined,
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
+              ),
             option(
               Icons.notifications_active_outlined,
               'Alertas das macas',

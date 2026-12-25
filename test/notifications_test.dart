@@ -1,7 +1,9 @@
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
+import 'package:agendador_bronzeamento/utils/pt_br_localizations.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -165,4 +167,70 @@ void main() {
       },
     );
   }
+
+  test('toque do alarme consulta, seleciona e testa via canal nativo', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    var picked = <String, Object?>{'custom': false, 'title': 'Argon'};
+    messenger.setMockMethodCallHandler(alarms, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'alarmSound':
+          return picked;
+        case 'pickAlarmSound':
+          picked = {'custom': true, 'title': 'Alvorada'};
+          return picked;
+        case 'previewAlarmSound':
+          return true;
+        case 'stopAlarmPreview':
+          return null;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(alarms, null));
+
+    final initial = await NotificationService.alarmSound();
+    expect(initial.custom, isFalse);
+    expect(initial.label, 'Padrão do alarme (Argon)');
+
+    final chosen = await NotificationService.pickAlarmSound();
+    expect(chosen?.custom, isTrue);
+    expect(chosen?.label, 'Alvorada');
+
+    expect(await NotificationService.previewAlarmSound(), isTrue);
+    await NotificationService.stopAlarmPreview();
+    expect(calls, [
+      'alarmSound',
+      'pickAlarmSound',
+      'previewAlarmSound',
+      'stopAlarmPreview',
+    ]);
+    expect(
+      const AlarmSound(custom: false, title: '  ').label,
+      'Padrão do alarme do celular',
+    );
+    expect(const AlarmSound(custom: true).label, 'Toque personalizado');
+  });
+
+  test('localização pt-BR formata hora 24h e números corretamente', () {
+    const loc = PtBrMaterialLocalizations();
+    expect(
+      loc.formatTimeOfDay(
+        const TimeOfDay(hour: 0, minute: 5),
+        alwaysUse24HourFormat: false,
+      ),
+      '00:05',
+    );
+    expect(
+      loc.formatTimeOfDay(
+        const TimeOfDay(hour: 18, minute: 30),
+        alwaysUse24HourFormat: false,
+      ),
+      '18:30',
+    );
+    expect(loc.formatDecimal(1234567), '1.234.567');
+    expect(loc.menuDismissLabel, 'Dispensar menu');
+    expect(loc.tabLabel(tabIndex: 1, tabCount: 5), 'Guia 1 de 5');
+  });
 }

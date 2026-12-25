@@ -4,13 +4,13 @@ import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
+import 'package:agendador_bronzeamento/utils/pt_br_localizations.dart';
 import 'package:agendador_bronzeamento/utils/theme.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/initialization/screens/welcome.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
 
 Future<void> main() async {
@@ -54,7 +54,11 @@ class FabiBronze extends StatelessWidget {
     darkTheme: bronzeTheme(Brightness.dark),
     locale: const Locale('pt', 'BR'),
     supportedLocales: const [Locale('pt', 'BR')],
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    localizationsDelegates: const [
+      PtBrMaterialLocalizations.delegate,
+      PtBrCupertinoLocalizations.delegate,
+      DefaultWidgetsLocalizations.delegate,
+    ],
     home: Get.find<ConfigController>().current.value == null
         ? const Welcome()
         : const Home(),

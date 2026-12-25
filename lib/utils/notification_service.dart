@@ -8,6 +8,27 @@ class AlertProblem implements Exception {
   final String message;
 }
 
+class AlarmSound {
+  const AlarmSound({required this.custom, this.title});
+  final bool custom;
+  final String? title;
+
+  String get label {
+    final name = title?.trim();
+    if (custom) {
+      return (name == null || name.isEmpty) ? 'Toque personalizado' : name;
+    }
+    return (name == null || name.isEmpty)
+        ? 'Padrão do alarme do celular'
+        : 'Padrão do alarme ($name)';
+  }
+
+  static AlarmSound fromMap(Map<Object?, Object?> map) => AlarmSound(
+    custom: map['custom'] == true,
+    title: map['title'] as String?,
+  );
+}
+
 abstract interface class Alerts {
   Future<void> check({required bool request});
   Future<void> schedule(Session session);
@@ -244,6 +265,50 @@ class NotificationService implements RepeatingAlerts {
     final ids = await _alarms.invokeListMethod<int>('ringing');
     if (ids == null) throw StateError('Serviço de alarmes indisponível');
     return ids.toSet();
+  }
+
+  static Future<AlarmSound> alarmSound() async {
+    try {
+      final raw = await _alarms.invokeMapMethod<Object?, Object?>('alarmSound');
+      return raw == null
+          ? const AlarmSound(custom: false)
+          : AlarmSound.fromMap(raw);
+    } on MissingPluginException {
+      return const AlarmSound(custom: false);
+    }
+  }
+
+  static Future<AlarmSound?> pickAlarmSound() async {
+    final raw = await _alarms.invokeMapMethod<Object?, Object?>(
+      'pickAlarmSound',
+    );
+    return raw == null ? null : AlarmSound.fromMap(raw);
+  }
+
+  static Future<bool> previewAlarmSound() async {
+    try {
+      return await _alarms.invokeMethod<bool>('previewAlarmSound') == true;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> stopAlarmPreview() async {
+    try {
+      await _alarms.invokeMethod<void>('stopAlarmPreview');
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  static void setPreviewEndedHandler(void Function()? onEnded) {
+    _alarms.setMethodCallHandler(
+      onEnded == null
+          ? null
+          : (call) async {
+              if (call.method == 'previewEnded') onEnded();
+            },
+    );
   }
 
   @override

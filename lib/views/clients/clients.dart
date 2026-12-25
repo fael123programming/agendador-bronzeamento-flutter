@@ -5,7 +5,6 @@ import 'package:agendador_bronzeamento/views/bronzes/bronzes.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 
 class Clients extends StatefulWidget {
@@ -180,8 +179,7 @@ class _ClientsState extends State<Clients> {
                                     ),
                                     IconButton(
                                       tooltip: 'WhatsApp',
-                                      icon: FaIcon(
-                                        FontAwesomeIcons.whatsapp,
+                                      icon: WhatsAppIcon(
                                         color: Theme.of(
                                           context,
                                         ).colorScheme.tertiary,

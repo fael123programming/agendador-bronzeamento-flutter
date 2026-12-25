@@ -6,9 +6,68 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import org.json.JSONObject
+
+object BedAlarmSound {
+    private const val PREFS = "bed_alarm_prefs"
+    private const val KEY_TONE_URI = "tone_uri"
+
+    fun savedUri(context: Context): Uri? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_TONE_URI, null)
+            ?.takeIf { it.isNotBlank() }
+            ?.let(Uri::parse)
+
+    fun save(context: Context, uri: Uri?) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        if (uri == null ||
+            uri == Uri.EMPTY ||
+            uri.toString().isBlank() ||
+            uri == Settings.System.DEFAULT_ALARM_ALERT_URI
+        ) {
+            editor.remove(KEY_TONE_URI)
+        } else {
+            editor.putString(KEY_TONE_URI, uri.toString())
+        }
+        check(editor.commit()) { "Falha ao salvar o toque do alarme" }
+    }
+
+    fun defaultAlarmUri(context: Context): Uri =
+        try {
+            RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
+        } catch (_: Exception) {
+            null
+        } ?: Settings.System.DEFAULT_ALARM_ALERT_URI
+
+    fun candidates(context: Context): List<Uri> = listOfNotNull(
+        savedUri(context),
+        defaultAlarmUri(context),
+        Settings.System.DEFAULT_ALARM_ALERT_URI,
+        Settings.System.DEFAULT_NOTIFICATION_URI,
+    ).distinct()
+
+    fun describe(context: Context): Map<String, Any?> {
+        val saved = savedUri(context)
+        val uri = saved ?: defaultAlarmUri(context)
+        val title = try {
+            RingtoneManager.getRingtone(context, uri)
+                ?.getTitle(context)
+                ?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+        return mapOf(
+            "custom" to (saved != null),
+            "title" to title,
+        )
+    }
+}
 
 // Apenas os campos do alerta. Dados da cliente e o histórico ficam no SQLite.
 class BedAlarm(val data: JSONObject) {

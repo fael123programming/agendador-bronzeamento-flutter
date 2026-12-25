@@ -61,9 +61,9 @@ class _ClientDetailsState extends State<ClientDetails> {
       final file = await ImagePicker().pickImage(
         source: option == 'gallery' ? ImageSource.gallery : ImageSource.camera,
         preferredCameraDevice: CameraDevice.front,
-        maxWidth: 720,
-        maxHeight: 720,
-        imageQuality: 82,
+        maxWidth: 320,
+        maxHeight: 320,
+        imageQuality: 75,
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
