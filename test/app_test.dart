@@ -32,6 +32,11 @@ void main() {
   });
   tearDown(() => f.dispose());
 
+  Future<void> openSettings(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Ajustes').hitTestable());
+    await tester.pumpAndSettle();
+  }
+
   void screen(WidgetTester tester, Size size, {bool dark = false}) {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -71,10 +76,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Configurar meu estúdio'));
       await tester.pumpAndSettle();
-      expect(find.text('Valores padrão'), findsOneWidget);
-      expect(find.text('Sequência completa (6 viradas)'), findsOneWidget);
-      expect(find.text('Tempo da Maca'), findsOneWidget);
-      expect(find.text('Tempo da Cadeira'), findsOneWidget);
+      expect(find.text('Tempos e preço'), findsOneWidget);
+      expect(find.text('20m · 20m · 10m · 10m · 20m · 20m'), findsOneWidget);
+      expect(find.text('Maca e de bruços'), findsOneWidget);
+      expect(find.text('Cadeira'), findsOneWidget);
 
       await tester.tap(find.byType(DropdownButtonFormField<int>).first);
       await tester.pumpAndSettle();
@@ -119,9 +124,13 @@ void main() {
       await tester.tap(find.text('Nova maca'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Escolher cliente'));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Beatriz'));
+      await tester.pumpAndSettle();
+
+      // Os tempos vêm resumidos e só abrem quando alguém quer mudar.
+      expect(find.text('6 viradas • 1h40'), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+      await tester.tap(find.text('Ajustar'));
       await tester.pumpAndSettle();
 
       // Seleciona 15 min para Maca e 12 min para Cadeira.
@@ -136,6 +145,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Altera individualmente a 2ª virada para 25 min (nuvem/clima).
+      await tester.ensureVisible(find.text('Mudar uma virada'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mudar uma virada'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('2 • Maca • Lado esquerdo'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('2 • Maca • Lado esquerdo'));
@@ -168,10 +181,8 @@ void main() {
       await tester.tap(find.text('Aplicar'));
       await tester.pumpAndSettle();
 
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
-      await tester.pumpAndSettle();
-      // 15 + 25 + 12 + 12 + 15 + 15 = 94 min = 01:34:00.
-      expect(find.textContaining('01:34:00'), findsOneWidget);
+      // 15 + 25 + 12 + 12 + 15 + 15 = 94 min = 1h34.
+      expect(find.text('6 viradas • 1h34'), findsOneWidget);
 
       await tester.tap(find.text('Iniciar maca'));
       await tester.runAsync(
@@ -202,13 +213,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Nova maca'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Escolher cliente'));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Ana Clara'));
       await tester.pumpAndSettle();
       expect(find.text('Escolher cliente'), findsNothing);
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Iniciar maca'));
       await tester.pumpAndSettle();
       expect(find.byType(BedDetails), findsOneWidget);
@@ -236,12 +243,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
+      expect(find.text('Em andamento (1)'), findsOneWidget);
+      expect(find.text('Maca • Lado direito'), findsOneWidget);
+      expect(find.text('15:00'), findsOneWidget);
+      await tester.tap(find.text('Carla'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Maca • Lado direito • 15 min'), findsOneWidget);
       expect(find.text('Maca'), findsOneWidget);
       expect(find.text('Cadeira'), findsOneWidget);
       expect(find.text('De bruços'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Encerrar virada'));
+      await tester.tap(find.text('Encerrar virada agora'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       f.time = f.time.add(const Duration(seconds: 900));
@@ -250,6 +263,11 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
       await tester.tap(find.text('Voltar'));
       await tester.pumpAndSettle();
+      // A folha aberta acompanha a virada que venceu; ao fechar, fica o cartão.
+      expect(find.text('Próxima virada • 15m'), findsNWidgets(2));
+      Get.find<HomeController>().navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('Precisam de você (1)'), findsOneWidget);
 
       // Virada 1 concluída: controles rápidos de tempo da 2ª virada aparecem.
       expect(find.text('Próxima: Maca • Lado esquerdo'), findsOneWidget);
@@ -294,7 +312,7 @@ void main() {
   );
 
   testWidgets(
-    'folha Ajustar tempos altera virada em andamento e viradas futuras',
+    'folha da maca altera virada em andamento e viradas futuras',
     (tester) async {
       screen(tester, const Size(390, 844));
       await tester.runAsync(() async {
@@ -312,10 +330,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      await tester.tap(find.byTooltip('Ajustar tempos'));
+      await tester.tap(find.text('Daniela'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('Virada atual (1/6)'), findsOneWidget);
+      expect(find.text('Maca 1 • Virada 1 de 6').hitTestable(), findsOneWidget);
 
       Future<void> flushDb() async {
         for (var i = 0; i < 6; i++) {
@@ -354,7 +372,7 @@ void main() {
     },
   );
 
-  testWidgets('opções de virada nos ajustes separa Maca e Cadeira e permite CRUD', (
+  testWidgets('opções de tempo nos ajustes separa Maca e Cadeira e permite CRUD', (
     tester,
   ) async {
     screen(tester, const Size(390, 844));
@@ -362,9 +380,12 @@ void main() {
     await tester.pumpWidget(const FabiBronze());
     await tester.pumpAndSettle();
 
-    Get.find<HomeController>().index.value = 4;
+    await openSettings(tester);
+    await tester.tap(find.text('Tempos e preço'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Opções de virada'));
+    await tester.ensureVisible(find.text('Opções de tempo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Opções de tempo'));
     await tester.pumpAndSettle();
     expect(find.text('25 min'), findsOneWidget);
     expect(find.text('20 min'), findsOneWidget);
@@ -372,9 +393,8 @@ void main() {
     expect(find.text('12 min'), findsOneWidget);
     expect(find.text('10 min'), findsOneWidget);
 
-    await tester.tap(find.text('Nova opção'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cadeira').last);
+    // O botão de cada grupo já abre no tipo certo.
+    await tester.tap(find.text('Adicionar').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(1), '14');
     await tester.enterText(find.byType(TextFormField).at(3), 'Nublado');
@@ -398,7 +418,7 @@ void main() {
   });
 
   testWidgets(
-    'remover a opção selecionada em valores padrão mantém o tempo no modo personalizado',
+    'remover a opção selecionada em Tempos e preço mantém o tempo no modo personalizado',
     (tester) async {
       screen(tester, const Size(390, 844));
       await tester.runAsync(() => f.presets.fetch());
@@ -413,13 +433,14 @@ void main() {
       await tester.pumpWidget(const FabiBronze());
       await tester.pumpAndSettle();
 
-      Get.find<HomeController>().index.value = 4;
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Valores padrão'));
+      await openSettings(tester);
+      await tester.tap(find.text('Tempos e preço'));
       await tester.pumpAndSettle();
       expect(find.text('20 min'), findsWidgets);
 
-      await tester.tap(find.text('Opções'));
+      await tester.ensureVisible(find.text('Opções de tempo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Opções de tempo'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Excluir 20 min (Maca)'));
       await tester.pumpAndSettle();
@@ -465,7 +486,9 @@ void main() {
         turnArounds: 2,
         price: Decimal.parse('1.239'),
       );
-      await tester.pumpWidget(const MaterialApp(home: BedDetails()));
+      await tester.pumpWidget(
+        MaterialApp(home: BedDetails(client: f.clients.clients.single)),
+      );
       await tester.pumpAndSettle();
       expect(find.text('1,239'), findsOneWidget);
       expect(tester.state<FormState>(find.byType(Form)).validate(), isFalse);
@@ -491,7 +514,7 @@ void main() {
     tester,
   ) async {
     screen(tester, const Size(390, 844));
-    Get.find<HomeController>().index.value = 3;
+    Get.find<HomeController>().index.value = 1;
     await tester.pumpWidget(const FabiBronze());
     await tester.pumpAndSettle();
     await tester.showKeyboard(find.byType(TextField));
@@ -505,7 +528,7 @@ void main() {
     tester,
   ) async {
     screen(tester, const Size(744, 360));
-    Get.find<HomeController>().index.value = 3;
+    Get.find<HomeController>().index.value = 1;
     await tester.pumpWidget(const FabiBronze());
     await tester.pumpAndSettle();
     await tester.showKeyboard(find.byType(TextField));
@@ -566,18 +589,24 @@ void main() {
             packageTotal: 5,
           ),
         );
+        await tester.runAsync(() => f.ads.init());
         await tester.pumpWidget(const FabiBronze());
         await tester.pumpAndSettle();
         expect(
           find.byType(size.width >= 760 ? NavigationRail : NavigationBar),
           findsOneWidget,
         );
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 4; i++) {
           Get.find<HomeController>().index.value = i;
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: 'Aba $i');
         }
-        await tester.tap(find.text('Valores padrão'));
+        await tester.tap(
+          size.width >= 760 ? find.text('Ajustes') : find.byTooltip('Ajustes'),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Tempos e preço'));
         await tester.pumpAndSettle();
         expect(find.text('Número de viradas'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -641,10 +670,14 @@ void main() {
       await tester.pumpWidget(const FabiBronze());
       await tester.pumpAndSettle();
       // 23:59:55 + 10s = 00:00:05 no formato 24h (sem AM/PM).
-      expect(find.textContaining('Alerta às 00:00:05'), findsOneWidget);
-
-      Get.find<HomeController>().index.value = 4;
+      expect(find.text('às 00:00'), findsOneWidget);
+      await tester.tap(find.text('Ana Clara'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('Alerta às 00:00:05'), findsOneWidget);
+      Get.find<HomeController>().navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      await openSettings(tester);
       expect(find.text('Toque do alarme'), findsOneWidget);
       expect(find.text('Padrão do alarme (Beeps)'), findsOneWidget);
 
@@ -663,15 +696,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Testar toque'), findsOneWidget);
 
-      // Iniciar prévia e trocar de aba deve interromper a reprodução.
+      // O aviso do alarme abre as macas por cima e interrompe a reprodução.
       await tester.tap(find.byTooltip('Testar toque'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Parar prévia'), findsOneWidget);
-      Get.find<HomeController>().index.value = 0;
+      Get.find<HomeController>().showBeds();
       await tester.pumpAndSettle();
       expect(stopped, isTrue);
-
-      Get.find<HomeController>().index.value = 4;
+      await tester.tap(find.byTooltip('Voltar').hitTestable());
       await tester.pumpAndSettle();
       expect(find.byTooltip('Testar toque'), findsOneWidget);
 
@@ -714,7 +746,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Abre aba Clientes -> perfil de Helena -> cadastra pacote de 3 bronzes por R$ 210,00.
-      Get.find<HomeController>().index.value = 3;
+      Get.find<HomeController>().index.value = 1;
       await tester.pumpAndSettle();
       await tester.tap(find.text('Helena'));
       await tester.pumpAndSettle();
@@ -750,8 +782,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Nova maca'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Escolher cliente'));
-      await tester.pumpAndSettle();
       expect(find.textContaining('Pacote (3 restantes)'), findsOneWidget);
       await tester.tap(find.text('Helena'));
       await tester.pumpAndSettle();
@@ -775,13 +805,20 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.tap(find.text('Helena'));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Pacote 1/3'), findsOneWidget);
+      Get.find<HomeController>().navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
       // Conclui a virada e salva o bronze.
       f.time = f.time.add(const Duration(seconds: 600));
       f.timers.now.value = f.time;
       await tester.pump();
+      expect(find.text('Pacote 1/3'), findsOneWidget);
       await tester.tap(find.text('Salvar bronze'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -790,11 +827,20 @@ void main() {
       expect(f.packages.packages.single.usedBronzes, 1);
       expect(f.packages.packages.single.remainingBronzes, 2);
 
-      // Verifica histórico de Bronzes: receita R$ 210,00 (sem duplicar) e selo Pacote 1/3.
-      Get.find<HomeController>().index.value = 1;
+      // Resumo do mês: receita R$ 210,00 (sem duplicar) e selo Pacote 1/3.
+      final created = f.packages.packages.single.createdAt;
+      f.timers.today.value = DateTime(created.year, created.month, created.day);
+      Get.find<HomeController>().index.value = 3;
       await tester.pumpAndSettle();
       expect(find.text('R\$ 210,00'), findsWidgets);
-      expect(find.text('Pacotes fechados'), findsOneWidget);
+      expect(find.text('Pacotes fechados (1)'), findsOneWidget);
+      await tester.tap(find.text('Tudo'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Pacote 1/3'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('Pacote 1/3'), findsOneWidget);
     },
   );
@@ -817,12 +863,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Nova maca'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Escolher cliente'));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Isabela'));
       await tester.pumpAndSettle();
-      expect(find.text('Fechar pacote para esta cliente'), findsOneWidget);
-      await tester.tap(find.text('Fechar pacote para esta cliente'));
+      await tester.tap(find.text('Novo pacote'));
       await tester.pumpAndSettle();
 
       final dialogFields = find.descendant(
@@ -844,7 +887,7 @@ void main() {
       // Abre perfil de Isabela em 320px com o pacote cadastrado e verifica ausência de overflow.
       await tester.tap(find.byTooltip('Voltar'));
       await tester.pumpAndSettle();
-      Get.find<HomeController>().index.value = 3;
+      Get.find<HomeController>().index.value = 1;
       await tester.pumpAndSettle();
       await tester.tap(find.text(isabela.name));
       await tester.pumpAndSettle();

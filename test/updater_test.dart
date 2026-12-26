@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:agendador_bronzeamento/main.dart';
 import 'package:agendador_bronzeamento/utils/app_updater.dart';
-import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -357,7 +356,17 @@ void main() {
       expect(platform.verifiedHash, _hashB);
 
       // Verifica também o item em Ajustes (rolando se a tela for curta).
-      Get.find<HomeController>().index.value = 4;
+      final gear = find.byTooltip('Ajustes');
+      expect(
+        tester
+            .widget<Badge>(
+              find.descendant(of: gear, matching: find.byType(Badge)),
+            )
+            .isLabelVisible,
+        isTrue,
+        reason: 'A engrenagem avisa da nova versão',
+      );
+      await tester.tap(gear);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Atualizações do app'),

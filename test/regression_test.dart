@@ -9,11 +9,10 @@ import 'package:agendador_bronzeamento/marketing/weather_forecast.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/theme.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
-import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_canvas.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_editor_page.dart';
-import 'package:agendador_bronzeamento/views/marketing/weekly_gallery_page.dart';
+import 'package:agendador_bronzeamento/views/marketing/ads_page.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/database/database.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
@@ -99,9 +98,11 @@ void main() {
       f.timers.sessions.add(session(1));
       final home = Get.find<HomeController>();
       await tester.pumpWidget(const FabiBronze());
-      home.index.value = 3;
+      home.index.value = 1;
       await settle(tester);
       await tester.tap(find.text('Ana Clara'));
+      await settle(tester);
+      await tester.tap(find.text('Editar'));
       await settle(tester);
       await tester.enterText(find.byType(TextFormField).first, 'Ana Clara S.');
 
@@ -116,7 +117,7 @@ void main() {
       await settle(tester);
       expect(find.byType(ClientDetails).hitTestable(), findsOneWidget);
       expect(find.text('Ana Clara S.'), findsOneWidget);
-      expect(home.index.value, 3);
+      expect(home.index.value, 1);
 
       f.timers.sessions.clear();
       await tester.pumpWidget(const SizedBox());
@@ -129,9 +130,11 @@ void main() {
       f.timers.sessions.add(session(1));
       final home = Get.find<HomeController>();
       await tester.pumpWidget(const FabiBronze());
-      home.index.value = 3;
+      home.index.value = 1;
       await settle(tester);
       await tester.tap(find.text('Ana Clara'));
+      await settle(tester);
+      await tester.tap(find.text('Editar'));
       await settle(tester);
       home.showBeds();
       await settle(tester);
@@ -147,7 +150,7 @@ void main() {
       screen(tester);
       final home = Get.find<HomeController>();
       await tester.pumpWidget(const FabiBronze());
-      home.index.value = 4;
+      home.index.value = 3;
       await settle(tester);
       home.showBeds();
       await settle(tester);
@@ -157,19 +160,14 @@ void main() {
     });
   });
 
-  group('resumo das macas', () {
-    testWidgets('separa quem precisa virar de quem precisa salvar', (
+  group('lista das macas', () {
+    testWidgets('separa quem precisa de você de quem está em andamento', (
       tester,
     ) async {
       screen(tester);
       for (final (i, name) in ['Bia', 'Carla', 'Dani'].indexed) {
         f.clients.clients.add(newClient(name)..id = i + 2);
       }
-      String? subtitle() =>
-          tester
-              .widget<SunPanel>(find.byType(SunPanel).first)
-              .subtitle
-              ?.replaceAll('\u00a0', ' ');
       await tester.pumpWidget(const FabiBronze());
       f.timers.sessions.assignAll([
         session(1),
@@ -178,11 +176,21 @@ void main() {
         session(4, left: null), // encerrada antes da hora
       ]);
       await tester.pump();
-      expect(subtitle(), '1 em andamento  •  2 para virar  •  1 para salvar');
+      expect(find.text('Precisam de você (3)'), findsOneWidget);
+      expect(find.text('Em andamento (1)'), findsOneWidget);
+      expect(find.text('Hora de virar', skipOffstage: false), findsNWidgets(2));
+      expect(find.text('Salvar bronze', skipOffstage: false), findsOneWidget);
+      // A aba avisa só do que depende de alguém.
+      expect(
+        find.descendant(of: find.byType(NavigationBar), matching: find.text('3')),
+        findsOneWidget,
+      );
 
       f.timers.sessions.assignAll([session(3, left: 300)]);
       await tester.pump();
-      expect(subtitle(), '1 em andamento');
+      expect(find.textContaining('Precisam de você'), findsNothing);
+      expect(find.text('Em andamento (1)'), findsOneWidget);
+      expect(find.text('05:00'), findsOneWidget);
 
       f.timers.sessions.clear();
       await tester.pumpWidget(const SizedBox());
@@ -193,7 +201,7 @@ void main() {
       f.timers.sessions.add(session(1, turn: 1, left: 600));
       await tester.pumpWidget(const FabiBronze());
       await settle(tester);
-      await tester.tap(find.byTooltip('Ajustar tempos'));
+      await tester.tap(find.text('Ana Clara'));
       await settle(tester);
       for (final label in ['− 5m', '+ 5m']) {
         final button = find.ancestor(
@@ -220,7 +228,7 @@ void main() {
       await tester.runAsync(() => f.ads.init());
       await tester.pumpWidget(const FabiBronze());
       await settle(tester);
-      await tester.tap(find.byTooltip('Anúncios da semana'));
+      await tester.tap(find.text('Anúncios'));
       await settle(tester);
     }
 
@@ -241,20 +249,22 @@ void main() {
     void expectNewWeek() {
       expect(find.text('Esta semana'), findsOneWidget);
       expect(find.text('28/12 a 03/01'), findsOneWidget);
-      expect(find.text('HOJE'), findsOneWidget);
+      // A arte aberta passa a ser a do novo dia.
+      expect(find.text('Hoje • Segunda-feira, 28/12'), findsOneWidget);
     }
 
-    testWidgets('ao reabrir a galeria', (tester) async {
+    testWidgets('ao voltar para a aba Anúncios', (tester) async {
       await openGallery(tester);
-      await tester.tap(find.byTooltip('Voltar'));
+      await tester.tap(find.text('Macas'));
       await settle(tester);
       f.time = monday;
-      await tester.tap(find.byTooltip('Anúncios da semana'));
+      await resume(tester);
+      await tester.tap(find.text('Anúncios').first);
       await settle(tester);
       expectNewWeek();
     });
 
-    testWidgets('ao voltar para o app com a galeria aberta', (tester) async {
+    testWidgets('ao voltar para o app com os anúncios abertos', (tester) async {
       await openGallery(tester);
       f.time = monday;
       await resume(tester);
@@ -271,11 +281,16 @@ void main() {
 
     testWidgets('ao fechar as macas abertas pelo aviso', (tester) async {
       await openGallery(tester);
+      await tester.tap(find.text('Editar arte'));
+      await settle(tester);
       Get.find<HomeController>().showBeds();
       await settle(tester);
       f.time = monday;
       await resume(tester);
       await tester.tap(find.byTooltip('Voltar').hitTestable());
+      await settle(tester);
+      expect(find.text('Arte de Dom, 27/12'), findsOneWidget);
+      await tester.tap(find.text('Pronto'));
       await settle(tester);
       expectNewWeek();
     });
@@ -318,12 +333,15 @@ void main() {
       tester,
     ) async {
       await openGallery(tester);
-      await tester.tap(find.textContaining('Seg •').first);
+      await tester.tap(find.byKey(const ValueKey('dia_1')));
+      await settle(tester);
+      expect(find.text('Segunda-feira, 21/12'), findsOneWidget);
+      await tester.tap(find.text('Editar arte'));
       await settle(tester);
       f.time = monday;
       await resume(tester);
       expect(find.byType(AdEditorPage), findsOneWidget);
-      expect(find.text('Seg • 21/12'), findsOneWidget);
+      expect(find.text('Arte de Seg, 21/12'), findsOneWidget);
       await tester.tap(find.byTooltip('Voltar'));
       await settle(tester);
       expectNewWeek();
@@ -480,7 +498,7 @@ void main() {
     testWidgets('restaurar a semana cita fotos e publicados', (tester) async {
       screen(tester);
       await tester.runAsync(() => f.ads.init());
-      await tester.pumpWidget(const MaterialApp(home: WeeklyGalleryPage()));
+      await tester.pumpWidget(const MaterialApp(home: AdsPage()));
       await settle(tester);
       await tester.tap(find.byTooltip('Mais opções'));
       await settle(tester);
@@ -549,6 +567,8 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(home: AdEditorPage(initialWeekday: 3)),
       );
+      await settle(tester);
+      await tester.tap(find.text('Clima'));
       await settle(tester);
       final chip = find.widgetWithText(
         ChoiceChip,

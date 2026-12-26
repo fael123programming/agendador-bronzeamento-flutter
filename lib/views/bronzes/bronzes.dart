@@ -3,7 +3,7 @@ import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
-import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
+import 'package:agendador_bronzeamento/views/clients/screens/client_page.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
 import 'package:decimal/decimal.dart';
@@ -18,11 +18,13 @@ class Report {
     Iterable<BronzePackage> packages = const [],
     int? clientId,
     DateTime? month,
+    int? year,
   }) : items =
            all
                .where(
                  (b) =>
                      (clientId == null || b.clientId == clientId) &&
+                     (year == null || b.timestamp.year == year) &&
                      (month == null ||
                          b.timestamp.year == month.year &&
                              b.timestamp.month == month.month),
@@ -34,6 +36,7 @@ class Report {
                .where(
                  (p) =>
                      (clientId == null || p.clientId == clientId) &&
+                     (year == null || p.createdAt.year == year) &&
                      (month == null ||
                          p.createdAt.year == month.year &&
                              p.createdAt.month == month.month),
@@ -42,17 +45,17 @@ class Report {
              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   int get turns => items.fold(0, (n, b) => n + b.turnArounds);
-  int get plannedSeconds =>
-      items.fold(0, (n, b) => n + b.sessionTotalSeconds);
+  int get plannedSeconds => items.fold(0, (n, b) => n + b.sessionTotalSeconds);
   Decimal get bronzeIncome => items.fold(Decimal.zero, (n, b) => n + b.price);
   Decimal get packageIncome =>
       packages.fold(Decimal.zero, (n, p) => n + p.price);
   Decimal get income => bronzeIncome + packageIncome;
 }
 
+/// Histórico completo de uma cliente, com receita e período.
 class Bronzes extends StatefulWidget {
-  const Bronzes({super.key, this.clientId});
-  final int? clientId;
+  const Bronzes({super.key, required this.clientId});
+  final int clientId;
   @override
   State<Bronzes> createState() => _BronzesState();
 }
@@ -68,49 +71,38 @@ class _BronzesState extends State<Bronzes> {
         : null;
     final id = widget.clientId;
     return Obx(() {
-      final allPackages =
-          packageCtrl?.packages.toList() ?? const <BronzePackage>[];
-      final all = Report(history.bronzes, packages: allPackages, clientId: id);
-      final periods =
-          {
-            ...all.items.map(
-              (b) => DateTime(b.timestamp.year, b.timestamp.month),
-            ),
-            ...all.packages.map(
-              (p) => DateTime(p.createdAt.year, p.createdAt.month),
-            ),
-          }.toList()..sort((a, b) => b.compareTo(a));
+      final all = Report(
+        history.bronzes,
+        packages: packageCtrl?.packages ?? const <BronzePackage>[],
+        clientId: id,
+      );
+      final periods = {
+        for (final b in all.items)
+          DateTime(b.timestamp.year, b.timestamp.month),
+        for (final p in all.packages)
+          DateTime(p.createdAt.year, p.createdAt.month),
+      }.toList()..sort((a, b) => b.compareTo(a));
       final filter = periods.contains(month) ? month : null;
       final report = filter == null
           ? all
           : Report(all.items, packages: all.packages, month: filter);
-      final names = {for (final c in clients.clients) c.id: c};
-      final theme = Theme.of(context);
-      final scheme = theme.colorScheme;
+      final client = clients.clients.firstWhereOrNull((c) => c.id == id);
       return Scaffold(
-        appBar: AppBar(
-          title: Text(id == null ? 'Bronzes' : names[id]?.name ?? 'Histórico'),
-        ),
+        appBar: AppBar(title: Text(client?.name ?? 'Histórico')),
         body: Content(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-            itemCount: 1 + report.items.length,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                if (all.items.isEmpty && all.packages.isEmpty) {
-                  return const EmptyView(
-                    Icons.wb_sunny_outlined,
-                    'Nenhum bronze salvo',
-                    'Os atendimentos finalizados aparecerão aqui.',
-                  );
-                }
-                final pkgCount = report.packages.length;
-                final panelSubtitle = pkgCount > 0
-                    ? '${report.items.length} bronzes  •  $pkgCount ${pkgCount == 1 ? "pacote" : "pacotes"}  •  ${report.turns} viradas'
-                    : '${report.items.length} bronzes  •  ${report.turns} viradas';
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+          child: all.items.isEmpty && all.packages.isEmpty
+              ? ListView(
+                  children: const [
+                    EmptyView(
+                      Icons.wb_sunny_outlined,
+                      'Nenhum bronze salvo',
+                      'Os atendimentos finalizados aparecerão aqui.',
+                    ),
+                  ],
+                )
+              : ReportList(
+                  report: report,
+                  header: [
                     DropdownButtonFormField<DateTime>(
                       isExpanded: true,
                       key: ValueKey(filter),
@@ -124,9 +116,7 @@ class _BronzesState extends State<Bronzes> {
                         for (final date in periods)
                           DropdownMenuItem(
                             value: date,
-                            child: Text(
-                              '${Validator.getMonthAbbr(date.month)} de ${date.year}',
-                            ),
+                            child: Text(monthLabel(date)),
                           ),
                       ],
                       onChanged: (m) => setState(() => month = m),
@@ -135,160 +125,201 @@ class _BronzesState extends State<Bronzes> {
                     SunPanel(
                       label: 'RECEITA',
                       title: money(report.income),
-                      subtitle: panelSubtitle,
-                    ),
-                    if (report.packages.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
-                        child: Text(
-                          'Pacotes fechados',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                      ),
-                      for (final p in report.packages)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Card(
-                            clipBehavior: Clip.antiAlias,
-                            child: ListTile(
-                              onTap: names[p.clientId] == null
-                                  ? null
-                                  : () => openPage(
-                                      context,
-                                      ClientDetails(client: names[p.clientId]),
-                                    ),
-                              leading: CircleAvatar(
-                                backgroundColor: scheme.primaryContainer,
-                                foregroundColor: scheme.onPrimaryContainer,
-                                child: const Icon(Icons.loyalty_outlined),
-                              ),
-                              title: Text(
-                                '${names[p.clientId]?.name ?? "Cliente removida"} • ${p.totalBronzes} ${p.totalBronzes == 1 ? "bronze" : "bronzes"}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                '${p.usedBronzes}/${p.totalBronzes} usados (${p.isActive ? remainingLabel(p.remainingBronzes) : "concluído"})  •  ${Validator.formatDate(p.createdAt)}',
-                              ),
-                              trailing: Text(
-                                money(p.price),
-                                style: theme.textTheme.titleSmall,
-                              ),
-                            ),
+                      subtitle: [
+                        countText(report.items.length, 'bronze', 'bronzes'),
+                        if (report.packages.isNotEmpty)
+                          countText(
+                            report.packages.length,
+                            'pacote',
+                            'pacotes',
                           ),
-                        ),
-                    ],
-                    if (report.items.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 16,
-                        ),
-                        child: Text(
-                          'Tempo previsto  •  ${durationText(report.plannedSeconds)}',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                      ),
+                        countText(report.turns, 'virada', 'viradas'),
+                        if (report.items.isNotEmpty)
+                          'Tempo previsto ${durationText(report.plannedSeconds)}',
+                      ].join('  •  '),
+                    ),
                   ],
-                );
-              }
-              final b = report.items[index - 1];
-              final c = names[b.clientId];
-              final badge = b.packageBadge;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: c == null
-                        ? null
-                        : () => openPage(context, ClientDetails(client: c)),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              if (c != null) ...[
-                                ClientAvatar(c),
-                                const SizedBox(width: 12),
-                              ],
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      c?.name ?? 'Cliente removida',
-                                      style: theme.textTheme.titleMedium,
-                                    ),
-                                    Text(Validator.formatDatetime(b.timestamp)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 12,
-                            runSpacing: 8,
-                            children: [
-                              Text(
-                                b.hasVaryingTurns
-                                    ? '${b.turnArounds} viradas • ${durationText(b.sessionTotalSeconds)}'
-                                    : '${b.turnArounds} × ${durationText(b.totalSecs)}',
-                              ),
-                              if (badge != null && b.price == Decimal.zero)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: scheme.primaryContainer,
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: Text(
-                                    badge,
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(
-                                          color: scheme.onPrimaryContainer,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                  ),
-                                )
-                              else
-                                Text(
-                                  badge != null
-                                      ? '$badge  •  ${money(b.price)}'
-                                      : money(b.price),
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                            ],
-                          ),
-                          if (b.hasVaryingTurns) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              b.turnDurations!
-                                  .map(formatCompactTurnDuration)
-                                  .join(' · '),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
                 ),
-              );
-            },
-          ),
         ),
       );
     });
+  }
+}
+
+/// "Dezembro de 2026"
+String monthLabel(DateTime date) =>
+    '${Validator.monthNames[date.month - 1]} de ${date.year}';
+
+/// Pacotes e atendimentos de um período, montados conforme a rolagem.
+class ReportList extends StatelessWidget {
+  const ReportList({
+    super.key,
+    required this.report,
+    required this.header,
+    this.clients,
+  });
+  final Report report;
+  final List<Widget> header;
+
+  /// Com o mapa de clientes, cada cartão mostra o nome e abre a ficha.
+  final Map<int, Client>? clients;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.titleMedium;
+    Widget title(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
+      child: Text(text, style: style),
+    );
+    final packages = report.packages, items = report.items;
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          sliver: SliverList.list(children: header),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              if (packages.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: title('Pacotes fechados (${packages.length})'),
+                ),
+                SliverList.builder(
+                  itemCount: packages.length,
+                  itemBuilder: (_, i) => _PackageCard(packages[i], clients),
+                ),
+              ],
+              if (items.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: title('Atendimentos (${items.length})'),
+                ),
+                SliverList.builder(
+                  itemCount: items.length,
+                  itemBuilder: (_, i) => BronzeCard(items[i], clients: clients),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PackageCard extends StatelessWidget {
+  const _PackageCard(this.package, this.clients);
+  final BronzePackage package;
+  final Map<int, Client>? clients;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = package;
+    final client = clients?[p.clientId];
+    final size = 'Pacote de ${countText(p.totalBronzes, 'bronze', 'bronzes')}';
+    return _RecordCard(
+      client: client,
+      title: clients == null ? size : client?.name ?? 'Cliente removida',
+      lines: [
+        if (clients != null) size,
+        '${p.usedBronzes} de ${p.totalBronzes} usados • ${p.isActive ? remainingLabel(p.remainingBronzes) : "concluído"}',
+        Validator.formatDate(p.createdAt),
+      ],
+      price: money(p.price),
+    );
+  }
+}
+
+/// Um atendimento salvo.
+class BronzeCard extends StatelessWidget {
+  const BronzeCard(this.bronze, {super.key, this.clients});
+  final Bronze bronze;
+  final Map<int, Client>? clients;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = bronze;
+    final client = clients?[b.clientId];
+    final date = Validator.formatDatetime(b.timestamp);
+    final badge = b.packageBadge;
+    return _RecordCard(
+      client: client,
+      title: clients == null ? date : client?.name ?? 'Cliente removida',
+      lines: [
+        if (clients != null) date,
+        b.hasVaryingTurns
+            ? '${countText(b.turnArounds, 'virada', 'viradas')} • ${durationText(b.sessionTotalSeconds)}'
+            : '${b.turnArounds} × ${durationText(b.totalSecs)}',
+        if (b.hasVaryingTurns)
+          b.turnDurations!.map(formatCompactTurnDuration).join(' · '),
+      ],
+      tag: badge,
+      price: badge == null || b.price != Decimal.zero ? money(b.price) : null,
+    );
+  }
+}
+
+/// Cartão de um pacote ou atendimento. Com a cliente, abre a ficha dela.
+class _RecordCard extends StatelessWidget {
+  const _RecordCard({
+    required this.client,
+    required this.title,
+    required this.lines,
+    this.tag,
+    this.price,
+  });
+  final Client? client;
+  final String title;
+  final List<String> lines;
+  final String? tag, price;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = client;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: c == null
+              ? null
+              : () => openPage(context, ClientPage(clientId: c.id)),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                if (c != null) ...[ClientAvatar(c), const SizedBox(width: 12)],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: theme.textTheme.titleMedium),
+                      for (final line in lines)
+                        Text(
+                          line,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (tag != null) Tag(tag!),
+                    if (price != null)
+                      Text(price!, style: theme.textTheme.titleMedium),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

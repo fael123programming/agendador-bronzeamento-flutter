@@ -1,13 +1,24 @@
 import 'package:agendador_bronzeamento/database/models/client.dart';
+import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
-import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
+import 'package:agendador_bronzeamento/views/clients/screens/client_page.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
-import 'package:agendador_bronzeamento/views/marketing/weekly_gallery_page.dart';
+import 'package:agendador_bronzeamento/views/settings/settings.dart';
 import 'package:agendador_bronzeamento/views/update_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+
+/// Ordena pelo prazo. Entre as que esperam uma ação, a encerrada antes da hora
+/// (sem prazo) vem primeiro e cada novo alarme entra no fim: nenhum cartão
+/// troca de lugar sozinho sob o dedo da atendente.
+int _byDeadline(Session a, Session b) {
+  final x = a.deadline, y = b.deadline;
+  if (x != null && y != null && x != y) return x.compareTo(y);
+  if ((x == null) != (y == null)) return x == null ? -1 : 1;
+  return a.bed.compareTo(b.bed);
+}
 
 class Beds extends StatefulWidget {
   const Beds({super.key});
@@ -22,17 +33,32 @@ class _BedsState extends State<Beds> {
     final timers = Get.find<TimerController>();
     final clients = Get.find<ClientController>();
     final theme = Theme.of(context);
-    void addClient() => openPage(context, const ClientDetails());
     void start() => openPage(context, const BedDetails());
+
+    List<Widget> group(String title, List<Widget> items) => [
+      if (items.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 14, 4, 10),
+          child: Text(
+            '$title (${items.length})',
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
+      for (final item in items)
+        Padding(
+          key: item.key,
+          padding: const EdgeInsets.only(bottom: 10),
+          child: item,
+        ),
+    ];
 
     return Obx(() {
       final sessions = timers.sessions.toList();
-      final available = clients.clients.any((c) => !timers.busy(c.id));
       final hasClients = clients.clients.isNotEmpty;
       final matches = sessions.where((s) {
         final name = clients.findById(s.clientId)?.name ?? '';
         return '$name ${s.bed}'.toLowerCase().contains(query ?? '');
-      }).toList();
+      }).toList()..sort(_byDeadline);
       return Scaffold(
         appBar: AppBar(
           title: query == null
@@ -54,12 +80,6 @@ class _BedsState extends State<Beds> {
                       setState(() => query = text.trim().toLowerCase()),
                 ),
           actions: [
-            if (query == null)
-              IconButton(
-                tooltip: 'Anúncios da semana',
-                onPressed: () => openPage(context, const WeeklyGalleryPage()),
-                icon: const Icon(Icons.campaign_outlined),
-              ),
             if (sessions.isNotEmpty || query != null)
               IconButton(
                 tooltip: query == null ? 'Buscar maca' : 'Fechar busca',
@@ -67,35 +87,13 @@ class _BedsState extends State<Beds> {
                     setState(() => query = query == null ? '' : null),
                 icon: Icon(query == null ? Icons.search_rounded : Icons.close),
               ),
-            const SizedBox(width: 8),
+            if (query == null) const SettingsButton(),
           ],
         ),
         body: Content(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 108),
             children: [
-              if (query == null)
-                Obx(() {
-                  final now = timers.now.value;
-                  final waiting = sessions.where((s) => s.remaining(now) == 0);
-                  final running = sessions.length - waiting.length;
-                  final finishing = waiting.where((s) => s.last).length;
-                  final turning = waiting.length - finishing;
-                  return SunPanel(
-                    label: 'FABI BRONZE',
-                    title: sessions.isEmpty
-                        ? 'Seu estúdio'
-                        : '${sessions.length} ${sessions.length == 1 ? "maca" : "macas"}',
-                    subtitle: sessions.isEmpty
-                        ? 'Tudo pronto para começar.'
-                        : [
-                            if (running > 0) '$running em andamento',
-                            if (turning > 0) '$turning para virar',
-                            if (finishing > 0) '$finishing para salvar',
-                            // Espaço fixo: a linha só quebra entre os grupos.
-                          ].map((p) => p.replaceAll(' ', '\u00a0')).join('  •  '),
-                  );
-                }),
               if (query == null) const UpdateBanner(),
               if (timers.warning.value != null)
                 Padding(
@@ -131,7 +129,7 @@ class _BedsState extends State<Beds> {
                       ? 'Escolha uma cliente para iniciar o temporizador.'
                       : 'Depois, você poderá iniciar uma maca e acompanhar cada virada.',
                   action: FilledButton.icon(
-                    onPressed: hasClients ? start : addClient,
+                    onPressed: hasClients ? start : () => addClient(context),
                     icon: const Icon(Icons.add),
                     label: Text(hasClients ? 'Nova maca' : 'Nova cliente'),
                   ),
@@ -142,18 +140,39 @@ class _BedsState extends State<Beds> {
                   'Nenhuma maca encontrada',
                   'Tente outro nome ou número.',
                 )
-              else ...[
-                const SizedBox(height: 20),
-                for (final s in matches)
-                  Padding(
-                    key: ValueKey(s.id),
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: BedCard(
-                      session: s,
-                      client: clients.findById(s.clientId)!,
-                    ),
-                  ),
-              ],
+              else
+                Obx(() {
+                  final now = timers.now.value;
+                  final waiting = <Widget>[], running = <Widget>[];
+                  for (final s in matches) {
+                    final client = clients.findById(s.clientId)!;
+                    if (s.remaining(now) == 0) {
+                      waiting.add(
+                        BedCard(
+                          key: ValueKey(s.id),
+                          session: s,
+                          client: client,
+                        ),
+                      );
+                    } else {
+                      running.add(
+                        BedRow(
+                          key: ValueKey(s.id),
+                          session: s,
+                          client: client,
+                          now: now,
+                        ),
+                      );
+                    }
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ...group('Precisam de você', waiting),
+                      ...group('Em andamento', running),
+                    ],
+                  );
+                }),
             ],
           ),
         ),
@@ -161,9 +180,9 @@ class _BedsState extends State<Beds> {
             ? null
             : FloatingActionButton.extended(
                 heroTag: 'macas',
-                onPressed: available ? start : addClient,
+                onPressed: start,
                 icon: const Icon(Icons.add),
-                label: Text(available ? 'Nova maca' : 'Nova cliente'),
+                label: const Text('Nova maca'),
               ),
       );
     });

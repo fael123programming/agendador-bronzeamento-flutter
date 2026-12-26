@@ -51,6 +51,15 @@ class Config {
 
   bool get uniformDuration => durations.toSet().length <= 1;
 
+  Config withPrice(Decimal value) => Config(
+    defaultHours: defaultHours,
+    defaultMins: defaultMins,
+    defaultSecs: defaultSecs,
+    turnArounds: turnArounds,
+    price: value,
+    turnDurations: turnDurations,
+  );
+
   bool get valid {
     if (defaultHours < 0 ||
         defaultHours >= 24 ||

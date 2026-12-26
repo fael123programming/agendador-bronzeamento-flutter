@@ -8,7 +8,7 @@ import 'package:agendador_bronzeamento/marketing/ad_models.dart';
 import 'package:agendador_bronzeamento/marketing/weather_forecast.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_canvas.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_editor_page.dart';
-import 'package:agendador_bronzeamento/views/marketing/weekly_gallery_page.dart';
+import 'package:agendador_bronzeamento/views/marketing/ads_page.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -228,7 +228,7 @@ void main() {
   );
 
   testWidgets(
-    'galeria semanal abre a partir de Macas, edita texto/estilo/clima e marca publicado',
+    'aba Anúncios abre a arte, edita texto/estilo/formato e marca publicado',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 844);
@@ -238,22 +238,24 @@ void main() {
       await tester.pumpWidget(const FabiBronze());
       await tester.pumpAndSettle();
 
-      // Abre pelo atalho na AppBar de Macas.
-      await tester.tap(find.byTooltip('Anúncios da semana'));
+      await tester.tap(find.text('Anúncios'));
       await tester.pumpAndSettle();
-      expect(find.byType(WeeklyGalleryPage), findsOneWidget);
+      expect(find.byType(AdsPage), findsOneWidget);
       expect(find.text('0 de 7 dias publicados'), findsOneWidget);
+      expect(find.textContaining('Hoje •'), findsOneWidget);
 
-      // Abre o editor do primeiro dia da semana (Segunda).
-      await tester.tap(find.textContaining('Seg •').first);
+      // Escolhe o primeiro dia da semana (Segunda) na faixa.
+      await tester.tap(find.byKey(const ValueKey('dia_1')));
       await tester.pumpAndSettle();
-      expect(find.byType(AdEditorPage), findsOneWidget);
       expect(find.text('Instagram'), findsOneWidget);
       expect(find.text('WhatsApp'), findsOneWidget);
       expect(find.text('Facebook'), findsOneWidget);
 
       // Troca formato para Feed (1:1) e estilo para Luxo Black & Gold.
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -350));
+      await tester.tap(find.text('Editar arte'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AdEditorPage), findsOneWidget);
+      await tester.tap(find.text('Visual'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Feed (1:1)'));
       await tester.runAsync(
@@ -262,8 +264,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(f.ads.days.first.format, AdFormat.square);
 
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Luxo Black & Gold'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -272,7 +272,7 @@ void main() {
       expect(f.ads.days.first.style, AdStyle.blackGold);
 
       // Edita a frase principal.
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, 350));
+      await tester.tap(find.text('Texto'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Editar textos'));
       await tester.pumpAndSettle();
@@ -288,13 +288,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(f.ads.days.first.headline, 'Marquinha perfeita nesta segunda!');
 
-      // Marca como publicado e confere progresso ao voltar para a galeria.
-      await tester.tap(find.byTooltip('Marcar como publicado'));
+      // Volta, marca como publicado e confere o progresso da semana.
+      await tester.tap(find.text('Pronto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Marcar publicado'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Voltar'));
       await tester.pumpAndSettle();
       expect(find.text('1 de 7 dias publicados'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -483,7 +483,7 @@ void main() {
   );
 
   testWidgets(
-    'galeria semanal e editor funcionam em tela estreita 320x640 no modo escuro sem overflow',
+    'anúncios e editor funcionam em tela estreita 320x640 no modo escuro sem overflow',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 640);
@@ -493,27 +493,38 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData.dark(),
-          home: const WeeklyGalleryPage(),
+          home: const AdsPage(),
         ),
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.textContaining('Seg •').first);
+      // A arte capturada mede sempre 360 de largura: 3x resulta em 1080 px,
+      // mesmo quando a tela estreita mostra a prévia menor.
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find
+            .descendant(
+              of: find.ancestor(
+                of: find.byType(AdCanvas).last,
+                matching: find.byType(FittedBox),
+              ),
+              matching: find.byType(RepaintBoundary),
+            )
+            .last,
+      );
+      expect(boundary.debugNeedsPaint, isFalse);
+      expect(
+        boundary.size,
+        f.ads.days.firstWhere((d) => d.weekday == f.ads.clock().weekday).format ==
+                AdFormat.story
+            ? const Size(360, 640)
+            : const Size(360, 360),
+      );
+
+      await tester.tap(find.text('Editar arte'));
       await tester.pumpAndSettle();
       expect(find.byType(AdEditorPage), findsOneWidget);
       expect(tester.takeException(), isNull);
-
-      // Confirma que o RepaintBoundary do próprio editor está pintado em 320x640.
-      final editorBoundary = tester.renderObject<RenderRepaintBoundary>(
-        find
-            .ancestor(
-              of: find.byType(AdCanvas),
-              matching: find.byType(RepaintBoundary),
-            )
-            .first,
-      );
-      expect(editorBoundary.debugNeedsPaint, isFalse);
 
       // Garante captura real de PNG via AdExporter.capturePng sem erro.
       final key = GlobalKey();

@@ -1,13 +1,11 @@
 import 'dart:io';
 import 'package:agendador_bronzeamento/marketing/ad_controller.dart';
 import 'package:agendador_bronzeamento/marketing/ad_copy_bank.dart';
-import 'package:agendador_bronzeamento/marketing/ad_exporter.dart';
 import 'package:agendador_bronzeamento/marketing/ad_models.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_canvas.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -25,6 +23,16 @@ Future<void> showBrandProfileDialog(BuildContext context) async {
   }
 }
 
+enum _Part {
+  text('Texto'),
+  look('Visual'),
+  weather('Clima');
+
+  const _Part(this.label);
+  final String label;
+}
+
+/// Edição da arte de um dia. Cada mudança já fica salva.
 class AdEditorPage extends StatefulWidget {
   const AdEditorPage({super.key, required this.initialWeekday});
   final int initialWeekday;
@@ -34,18 +42,9 @@ class AdEditorPage extends StatefulWidget {
 }
 
 class _AdEditorPageState extends State<AdEditorPage> {
-  final _boundaryKey = GlobalKey();
-  late int _weekday = widget.initialWeekday;
-  bool _exporting = false;
+  _Part _part = _Part.text;
 
   AdController get _ads => Get.find<AdController>();
-
-  DayAdDraft? get _draft {
-    for (final d in _ads.days) {
-      if (d.weekday == _weekday) return d;
-    }
-    return _ads.days.isEmpty ? null : _ads.days.first;
-  }
 
   Future<void> _pickPhoto(DayAdDraft draft) async {
     final source = await showModalBottomSheet<ImageSource>(
@@ -123,447 +122,219 @@ class _AdEditorPageState extends State<AdEditorPage> {
     await _ads.cycleCopy(draft);
   }
 
-  Future<void> _copyCaption(DayAdDraft draft) async {
-    final caption = AdCopyBank.buildCaption(draft, _ads.brand.value);
-    await Clipboard.setData(ClipboardData(text: caption));
-    if (mounted) message(context, 'Legenda copiada!');
-  }
-
-  Future<void> _export(DayAdDraft draft, SocialTarget target) async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
-    try {
-      final box = context.findRenderObject() as RenderBox?;
-      final origin = box == null
-          ? null
-          : box.localToGlobal(Offset.zero) & box.size;
-      final png = await AdExporter.capturePng(
-        _boundaryKey,
-        format: draft.format,
-      );
-      final file = await AdExporter.writeTempPng(png, draft: draft);
-      final caption = AdCopyBank.buildCaption(draft, _ads.brand.value);
-      // Copia a legenda automaticamente no Instagram/Facebook para facilitar colar.
-      if (target == SocialTarget.instagramStory ||
-          target == SocialTarget.facebookStory) {
-        try {
-          await Clipboard.setData(ClipboardData(text: caption));
-        } catch (_) {}
-      }
-      final outcome = await AdExporter.share(
-        file: file,
-        target: target,
-        format: draft.format,
-        caption: caption,
-        shareOrigin: origin,
-      );
-      if (outcome == ExportOutcome.dismissed) return;
-      await _ads.markPublished(draft, published: true);
-      if (!mounted) return;
-      if (outcome == ExportOutcome.launchedDirect) {
-        message(
-          context,
-          target == SocialTarget.whatsapp
-              ? 'Arte enviada para o WhatsApp!'
-              : 'Abrindo ${target.label} (legenda copiada)!',
-        );
-      } else if (target != SocialTarget.system) {
-        message(
-          context,
-          '${target.label} não encontrado — aberto o compartilhamento do aparelho.',
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        message(context, 'Não foi possível exportar a arte. Tente novamente.');
-      }
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  List<Widget> _text(DayAdDraft draft) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    return Obx(() {
-      final draft = _draft;
-      final brand = _ads.brand.value;
-      if (draft == null) {
-        return Scaffold(
-          appBar: AppBar(title: const Text('Anúncio')),
-          body: const Center(child: CircularProgressIndicator()),
-        );
-      }
-      final caption = AdCopyBank.buildCaption(draft, brand);
-
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(
-            '${AdCopyBank.weekdayAbbr(draft.weekday)} • ${Validator.formatDate(draft.date).substring(0, 5)}',
+    return [
+      for (final line in [
+        draft.kicker,
+        draft.headline,
+        draft.subheadline,
+        draft.highlight,
+      ].where((line) => line.trim().isNotEmpty))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            line,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium,
           ),
-          actions: [
-            IconButton(
-              tooltip: draft.published
-                  ? 'Marcar como não publicado'
-                  : 'Marcar como publicado',
-              onPressed: () =>
-                  _ads.markPublished(draft, published: !draft.published),
-              icon: Icon(
-                draft.published
-                    ? Icons.check_circle_rounded
-                    : Icons.check_circle_outline_rounded,
-                color: draft.published ? scheme.primary : null,
+        ),
+      const SizedBox(height: 12),
+      FilledButton.tonalIcon(
+        onPressed: () => _newPhrase(draft),
+        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+        label: const Text('Nova frase'),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 52)),
+        onPressed: () => _editTexts(draft),
+        icon: const Icon(Icons.edit_outlined, size: 18),
+        label: const Text('Editar textos'),
+      ),
+    ];
+  }
+
+  List<Widget> _look(DayAdDraft draft, BrandProfile brand) {
+    final theme = Theme.of(context);
+    return [
+      Text('Formato', style: theme.textTheme.titleSmall),
+      const SizedBox(height: 8),
+      SegmentedButton<AdFormat>(
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: [
+          for (final format in AdFormat.values)
+            ButtonSegment(value: format, label: Text(format.label)),
+        ],
+        selected: {draft.format},
+        onSelectionChanged: (choice) =>
+            _ads.updateDraft(draft.copyWith(format: choice.single)),
+      ),
+      const SizedBox(height: 18),
+      Text('Estilo', style: theme.textTheme.titleSmall),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final style in AdStyle.values)
+            ChoiceChip(
+              label: Text(style.label),
+              selected: draft.style == style,
+              onSelected: (_) => _ads.updateDraft(
+                draft.copyWith(
+                  style: style,
+                  showExtraServices: style == AdStyle.blackGold
+                      ? (draft.showExtraServices || brand.showExtraServices)
+                      : draft.showExtraServices,
+                ),
               ),
             ),
-            IconButton(
-              tooltip: 'Dados da marca',
-              onPressed: () => showBrandProfileDialog(context),
-              icon: const Icon(Icons.storefront_outlined),
+        ],
+      ),
+      if (draft.style == AdStyle.photoDay) ...[
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => _pickPhoto(draft),
+              icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+              label: Text(
+                draft.photoPath == null
+                    ? 'Escolher foto de fundo'
+                    : 'Trocar foto',
+              ),
             ),
+            if (draft.photoPath != null)
+              OutlinedButton.icon(
+                onPressed: () =>
+                    _ads.updateDraft(draft.copyWith(clearPhoto: true)),
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Remover foto'),
+              ),
           ],
         ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Container(
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              border: Border(
-                top: BorderSide(
-                  color: scheme.outlineVariant.withValues(alpha: 0.6),
-                ),
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: 3,
-                  child: _exporting
-                      ? const LinearProgressIndicator(minHeight: 3)
-                      : null,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 7, 12, 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _ExportButton(
-                          label: 'Instagram',
-                          icon: Icons.camera_alt_outlined,
-                          color: const Color(0xFFC13584),
-                          onPressed: _exporting
-                              ? null
-                              : () => _export(draft, SocialTarget.instagramStory),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: _ExportButton(
-                          label: 'WhatsApp',
-                          icon: Icons.chat_rounded,
-                          color: const Color(0xFF1E9B4B),
-                          onPressed: _exporting
-                              ? null
-                              : () => _export(draft, SocialTarget.whatsapp),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: _ExportButton(
-                          label: 'Facebook',
-                          icon: Icons.facebook_rounded,
-                          color: const Color(0xFF1877F2),
-                          onPressed: _exporting
-                              ? null
-                              : () => _export(draft, SocialTarget.facebookStory),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton.filledTonal(
-                        tooltip: 'Compartilhar em outros apps',
-                        onPressed: _exporting
-                            ? null
-                            : () => _export(draft, SocialTarget.system),
-                        icon: const Icon(Icons.share_outlined),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+      ],
+      if (draft.style == AdStyle.blackGold) ...[
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Mostrar lista de serviços extras'),
+          subtitle: Text(
+            brand.serviceList.isNotEmpty
+                ? brand.serviceList.take(4).join(', ')
+                : 'Nenhum serviço cadastrado',
           ),
+          value: draft.showExtraServices,
+          onChanged: (v) =>
+              _ads.updateDraft(draft.copyWith(showExtraServices: v)),
         ),
-        body: Content(
-          width: 600,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-            children: [
-              // Navegador rápido entre os 7 dias da semana.
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Dia anterior',
-                    onPressed: _weekday > 1
-                        ? () => setState(() => _weekday--)
-                        : null,
-                    icon: const Icon(Icons.chevron_left_rounded),
-                  ),
-                  Expanded(
-                    child: Text(
-                      AdCopyBank.weekdayName(draft.weekday),
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Próximo dia',
-                    onPressed: _weekday < 7
-                        ? () => setState(() => _weekday++)
-                        : null,
-                    icon: const Icon(Icons.chevron_right_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // Prévia da arte (capturada em PNG 1080px pelo RepaintBoundary).
-              Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: draft.format == AdFormat.story ? 280 : 330,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.16),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: RepaintBoundary(
-                        key: _boundaryKey,
-                        child: AdCanvas(draft: draft, brand: brand),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              // Ações rápidas de texto.
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  FilledButton.tonalIcon(
-                    onPressed: () => _newPhrase(draft),
-                    icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                    label: const Text('Nova frase'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _editTexts(draft),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('Editar textos'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _copyCaption(draft),
-                    icon: const Icon(Icons.copy_rounded, size: 18),
-                    label: const Text('Copiar legenda'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              // Formato (Stories 9:16 vs Feed 1:1).
-              Text('Formato da arte', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              SegmentedButton<AdFormat>(
-                showSelectedIcon: false,
-                expandedInsets: EdgeInsets.zero,
-                segments: [
-                  for (final format in AdFormat.values)
-                    ButtonSegment(
-                      value: format,
-                      label: Text(format.label),
-                      icon: Icon(
-                        format == AdFormat.story
-                            ? Icons.stay_current_portrait_rounded
-                            : Icons.crop_square_rounded,
-                        size: 18,
-                      ),
-                    ),
-                ],
-                selected: {draft.format},
-                onSelectionChanged: (choice) =>
-                    _ads.updateDraft(draft.copyWith(format: choice.single)),
-              ),
-              const SizedBox(height: 18),
-              // Estilo visual.
-              Text('Estilo visual', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final style in AdStyle.values)
-                    ChoiceChip(
-                      label: Text(style.label),
-                      selected: draft.style == style,
-                      onSelected: (_) => _ads.updateDraft(
-                        draft.copyWith(
-                          style: style,
-                          showExtraServices: style == AdStyle.blackGold
-                              ? (draft.showExtraServices ||
-                                    brand.showExtraServices)
-                              : draft.showExtraServices,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              if (draft.style == AdStyle.photoDay) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.tonalIcon(
-                      onPressed: () => _pickPhoto(draft),
-                      icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                      label: Text(
-                        draft.photoPath == null
-                            ? 'Escolher foto de fundo'
-                            : 'Trocar foto',
-                      ),
-                    ),
-                    if (draft.photoPath != null)
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            _ads.updateDraft(draft.copyWith(clearPhoto: true)),
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: const Text('Remover foto'),
-                      ),
-                  ],
-                ),
-              ],
-              if (draft.style == AdStyle.blackGold) ...[
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Mostrar lista de serviços extras'),
-                  subtitle: Text(
-                    brand.serviceList.isNotEmpty
-                        ? brand.serviceList.take(4).join(', ')
-                        : 'Configure os serviços em Dados da marca',
-                  ),
-                  value: draft.showExtraServices,
-                  onChanged: (v) =>
-                      _ads.updateDraft(draft.copyWith(showExtraServices: v)),
-                ),
-              ],
-              const SizedBox(height: 18),
-              // Clima / Sol do dia.
-              Text('Clima e sol do dia', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final mood in WeatherMood.values)
-                    ChoiceChip(
-                      avatar: Icon(weatherMoodIcon(mood), size: 16),
-                      label: Text(mood.label),
-                      selected: draft.weather == mood,
-                      onSelected: (_) =>
-                          draft.weatherChosen && draft.weather == mood
-                          ? _ads.releaseWeather(draft)
-                          : _ads.chooseWeather(draft, mood),
-                    ),
-                ],
-              ),
-              if (draft.weatherChosen) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Escolhido por você: a previsão não muda este dia. Toque de novo no clima marcado para voltar à previsão.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 18),
-              // Legenda pronta para acompanhar a postagem.
-              Card(
-                child: ExpansionTile(
-                  leading: Icon(Icons.notes_rounded, color: scheme.primary),
-                  title: const Text('Legenda pronta para postar'),
-                  subtitle: const Text('Copiada automaticamente ao exportar'),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  children: [
-                    SelectableText(caption, style: theme.textTheme.bodyMedium),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: () => _copyCaption(draft),
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        label: const Text('Copiar texto'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    });
-  }
-}
-
-class _ExportButton extends StatelessWidget {
-  const _ExportButton({
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.onPressed,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color color;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => FilledButton(
-    style: FilledButton.styleFrom(
-      backgroundColor: color,
-      foregroundColor: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-      minimumSize: const Size(0, 44),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    ),
-    onPressed: onPressed,
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(icon, size: 15),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => showBrandProfileDialog(context),
+            icon: const Icon(Icons.storefront_outlined, size: 18),
+            label: const Text('Editar serviços'),
           ),
         ),
       ],
-    ),
-  );
+    ];
+  }
+
+  List<Widget> _weather(DayAdDraft draft) {
+    final theme = Theme.of(context);
+    return [
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final mood in WeatherMood.values)
+            ChoiceChip(
+              avatar: Icon(weatherMoodIcon(mood), size: 16),
+              label: Text(mood.label),
+              selected: draft.weather == mood,
+              onSelected: (_) => draft.weatherChosen && draft.weather == mood
+                  ? _ads.releaseWeather(draft)
+                  : _ads.chooseWeather(draft, mood),
+            ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      Text(
+        draft.weatherChosen
+            ? 'Escolhido por você: a previsão não muda este dia. Toque de novo no clima marcado para voltar à previsão.'
+            : 'Toque num clima para fixá-lo neste dia.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => Obx(() {
+    final draft = _ads.days.firstWhereOrNull(
+      (d) => d.weekday == widget.initialWeekday,
+    );
+    final brand = _ads.brand.value;
+    if (draft == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Editar arte')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            'Arte de ${AdCopyBank.weekdayAbbr(draft.weekday)}, ${Validator.formatDate(draft.date).substring(0, 5)}',
+          ),
+        ),
+      ),
+      body: Content(
+        width: 560,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            Center(
+              child: SizedBox(
+                width: draft.format == AdFormat.story ? 200 : 260,
+                child: AdCanvas(draft: draft, brand: brand, borderRadius: 16),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SegmentedButton<_Part>(
+              showSelectedIcon: false,
+              expandedInsets: EdgeInsets.zero,
+              segments: [
+                for (final part in _Part.values)
+                  ButtonSegment(value: part, label: Text(part.label)),
+              ],
+              selected: {_part},
+              onSelectionChanged: (choice) =>
+                  setState(() => _part = choice.single),
+            ),
+            const SizedBox(height: 18),
+            ...switch (_part) {
+              _Part.text => _text(draft),
+              _Part.look => _look(draft, brand),
+              _Part.weather => _weather(draft),
+            },
+          ],
+        ),
+      ),
+      bottomNavigationBar: BottomAction(
+        child: FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Pronto'),
+        ),
+      ),
+    );
+  });
 }
 
 class _EditAdTextsDialog extends StatefulWidget {

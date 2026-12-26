@@ -8,14 +8,48 @@ String durationText(int seconds) => [
   seconds % 60,
 ].map((part) => part.toString().padLeft(2, '0')).join(':');
 
+/// Contagem regressiva curta: a hora só aparece quando existe.
+String countdownText(int seconds) =>
+    seconds < 3600 ? durationText(seconds).substring(3) : durationText(seconds);
+
+String countText(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+
 String money(Decimal price) =>
     'R\$ ${price.toStringAsFixed(2).replaceFirst('.', ',')}';
 
 Future<T?> openPage<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
 
-void message(BuildContext context, String text) {
-  ScaffoldMessenger.of(context)
+/// Fecha a página de [context], mesmo que o aviso do alarme tenha aberto as
+/// macas por cima dela enquanto os dados eram salvos. Se ela já foi fechada,
+/// não faz nada.
+void closePage<T extends Object?>(BuildContext context, [T? result]) {
+  final route = ModalRoute.of(context);
+  if (route == null || route.isCurrent) {
+    Navigator.pop(context, result);
+  } else if (route.isActive) {
+    Navigator.removeRoute<Object?>(context, route, result);
+  }
+}
+
+/// Valida e leva até o primeiro campo com erro. O botão do rodapé pode ser
+/// tocado com esse campo fora da vista.
+bool validateForm(GlobalKey<FormState> form) {
+  final invalid = form.currentState!.validateGranularly();
+  if (invalid.isEmpty) return true;
+  Scrollable.ensureVisible(
+    invalid.first.context,
+    alignment: 0.2,
+    duration: const Duration(milliseconds: 250),
+  );
+  return false;
+}
+
+void message(BuildContext context, String text) =>
+    showMessage(ScaffoldMessenger.of(context), text);
+
+void showMessage(ScaffoldMessengerState messenger, String text) {
+  messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
 }
@@ -26,6 +60,7 @@ Future<bool> confirm(
   String body,
   String action, {
   bool destructive = false,
+  String cancel = 'Voltar',
 }) async =>
     await showDialog<bool>(
       context: context,
@@ -36,7 +71,7 @@ Future<bool> confirm(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Voltar'),
+            child: Text(cancel),
           ),
           FilledButton(
             style: destructive
@@ -51,6 +86,38 @@ Future<bool> confirm(
       ),
     ) ??
     false;
+
+/// Pergunta antes de sair de um formulário com mudanças não salvas. Quem usa
+/// reconstrói a tela a cada mudança: sem nenhuma, sair segue o gesto normal.
+class UnsavedGuard extends StatelessWidget {
+  const UnsavedGuard({
+    super.key,
+    required this.changed,
+    required this.child,
+    this.saving = false,
+  });
+  final bool Function() changed;
+  final bool saving;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !saving && !changed(),
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop || saving) return;
+      final discard = await confirm(
+        context,
+        'Descartar alterações?',
+        'O que você mudou nesta tela ainda não foi salvo.',
+        'Descartar',
+        destructive: true,
+        cancel: 'Continuar editando',
+      );
+      if (discard && context.mounted) closePage<void>(context);
+    },
+    child: child,
+  );
+}
 
 class Content extends StatelessWidget {
   const Content({super.key, required this.child, this.width = 720});
@@ -69,9 +136,67 @@ class Content extends StatelessWidget {
   );
 }
 
+/// Botão principal da tela, sempre à vista no rodapé e acima do teclado.
+class BottomAction extends StatelessWidget {
+  const BottomAction({super.key, required this.child, this.error});
+  final Widget child;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    // Com o celular deitado, o botão não deixaria espaço para o campo.
+    final fits = MediaQuery.sizeOf(context).height - keyboard >= 320;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Align(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                10,
+                20,
+                12 + (fits ? keyboard : 0),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        error!,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  child,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ClientAvatar extends StatelessWidget {
-  const ClientAvatar(this.client, {super.key});
+  const ClientAvatar(this.client, {super.key, this.radius});
   final Client client;
+  final double? radius;
   @override
   Widget build(BuildContext context) {
     final parts = client.name
@@ -85,6 +210,7 @@ class ClientAvatar extends StatelessWidget {
         .toUpperCase();
     final scheme = Theme.of(context).colorScheme;
     return CircleAvatar(
+      radius: radius,
       backgroundColor: scheme.secondaryContainer,
       foregroundColor: scheme.onSecondaryContainer,
       foregroundImage: client.picture == null
@@ -92,6 +218,31 @@ class ClientAvatar extends StatelessWidget {
           : MemoryImage(client.picture!),
       onForegroundImageError: client.picture == null ? null : (_, __) {},
       child: Text(initials),
+    );
+  }
+}
+
+/// Etiqueta curta, como o saldo de um pacote.
+class Tag extends StatelessWidget {
+  const Tag(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        text,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onPrimaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 }
@@ -357,5 +508,6 @@ class _WhatsAppPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WhatsAppPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_WhatsAppPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

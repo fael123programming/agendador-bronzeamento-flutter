@@ -67,7 +67,6 @@ void main() {
       }
 
       await tap('Nova maca');
-      await tap('Escolher cliente');
       await tap('Cliente de teste');
       await tap('Iniciar maca');
       await tester.pump(const Duration(milliseconds: 700));

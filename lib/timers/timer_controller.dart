@@ -8,6 +8,7 @@ import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:decimal/decimal.dart';
+import 'package:flutter/material.dart' show DateUtils;
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
@@ -21,6 +22,9 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   final sessions = <Session>[].obs;
   final warning = RxnString();
   late final now = clock().obs;
+
+  /// Só avisa quando o dia muda, para telas que não precisam de cada segundo.
+  late final today = DateUtils.dateOnly(clock()).obs;
 
   Timer? _tick;
   bool _visible = true;
@@ -117,6 +121,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     _tick?.cancel();
     if (isClosed) return;
     final time = now.value = clock();
+    today.value = DateUtils.dateOnly(time);
     if (!_visible) return;
     int? next;
     for (final s in sessions) {

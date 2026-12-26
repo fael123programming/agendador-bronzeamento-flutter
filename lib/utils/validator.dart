@@ -14,6 +14,21 @@ class Validator {
     'Dez',
   ];
 
+  static const monthNames = <String>[
+    'Janeiro',
+    'Fevereiro',
+    'Março',
+    'Abril',
+    'Maio',
+    'Junho',
+    'Julho',
+    'Agosto',
+    'Setembro',
+    'Outubro',
+    'Novembro',
+    'Dezembro',
+  ];
+
   static String? validatePhoneNumber(String? phoneNumber) {
     if (phoneNumber == null ||
         phoneNumber.isEmpty ||

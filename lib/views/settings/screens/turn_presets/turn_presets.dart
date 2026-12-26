@@ -138,12 +138,11 @@ class TurnPresetsPage extends StatelessWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Opções de virada')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'turn_presets',
-        onPressed: () => _openEditor(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Nova opção'),
+      appBar: AppBar(
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('Opções de tempo'),
+        ),
       ),
       body: Content(
         width: 540,
@@ -151,7 +150,7 @@ class TurnPresetsPage extends StatelessWidget {
           final macaItems = controller.forKind(TurnPresetKind.maca);
           final chairItems = controller.forKind(TurnPresetKind.cadeira);
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
@@ -300,7 +299,11 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final (i, label) in const ['Horas', 'Min', 'Seg'].indexed) ...[
+                for (final (i, label) in const [
+                  'Horas',
+                  'Min',
+                  'Seg',
+                ].indexed) ...[
                   if (i > 0) const SizedBox(width: 8),
                   Expanded(
                     child: TextFormField(

@@ -34,16 +34,15 @@ class AdExporter {
     if (renderObject is! RenderRepaintBoundary) {
       throw StateError('Prévia da arte ainda não está pronta.');
     }
-    if (renderObject.debugNeedsPaint) {
-      WidgetsBinding.instance.scheduleFrame();
-      await WidgetsBinding.instance.endOfFrame.timeout(
-        const Duration(milliseconds: 300),
-        onTimeout: () {},
-      );
-      renderObject = boundaryKey.currentContext?.findRenderObject();
-      if (renderObject is! RenderRepaintBoundary) {
-        throw StateError('Prévia da arte ainda não está pronta.');
-      }
+    // Espera o próximo quadro, com a arte já pintada. Não dá para perguntar se
+    // ela precisa ser pintada: `debugNeedsPaint` lança erro fora da depuração.
+    await WidgetsBinding.instance.endOfFrame.timeout(
+      const Duration(milliseconds: 300),
+      onTimeout: () {},
+    );
+    renderObject = boundaryKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderRepaintBoundary) {
+      throw StateError('Prévia da arte ainda não está pronta.');
     }
     final width = renderObject.size.width;
     final ratio = width > 0

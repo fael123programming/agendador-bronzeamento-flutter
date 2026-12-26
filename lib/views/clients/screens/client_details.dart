@@ -5,14 +5,17 @@ import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/clients/widgets/phone_number_input/br_phone_number_formatter.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
-import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 
+/// Cadastro e edição. Ao fechar, devolve a cliente salva.
 class ClientDetails extends StatefulWidget {
-  const ClientDetails({super.key, this.client});
+  const ClientDetails({super.key, this.client, this.name = ''});
   final Client? client;
+
+  /// Nome já digitado numa busca, para não escrever de novo.
+  final String name;
   @override
   State<ClientDetails> createState() => _ClientDetailsState();
 }
@@ -20,11 +23,19 @@ class ClientDetails extends StatefulWidget {
 class _ClientDetailsState extends State<ClientDetails> {
   final clients = Get.find<ClientController>();
   final form = GlobalKey<FormState>();
-  late String name = widget.client?.name ?? '';
+  late String name = widget.client?.name ?? widget.name;
   late String phone = widget.client?.phoneNumber ?? '';
   late String notes = widget.client?.observations ?? '';
   late Uint8List? picture = widget.client?.picture;
   bool saving = false;
+
+  bool get _changed {
+    final old = widget.client;
+    return name.trim() != (old?.name ?? widget.name).trim() ||
+        phone != (old?.phoneNumber ?? '') ||
+        notes.trim() != (old?.observations ?? '').trim() ||
+        picture != old?.picture;
+  }
 
   Future<void> photo() async {
     final option = await showModalBottomSheet<String>(
@@ -80,15 +91,16 @@ class _ClientDetailsState extends State<ClientDetails> {
   }
 
   Future<void> save({bool remove = false}) async {
-    if (saving || (!remove && !form.currentState!.validate())) return;
+    if (saving || (!remove && !validateForm(form))) return;
     final old = widget.client;
+    Client? saved;
     setState(() => saving = true);
     try {
       if (remove) {
         if (Get.find<TimerController>().busy(old!.id)) {
           message(
             context,
-            'Encerre a maca desta cliente antes de excluir o cadastro.',
+            'Esta cliente está em atendimento. Salve ou cancele a maca antes de excluir o cadastro.',
           );
           return;
         }
@@ -114,8 +126,9 @@ class _ClientDetailsState extends State<ClientDetails> {
           client.since = old.since;
         }
         await clients.save(client);
+        saved = client;
       }
-      if (mounted) Navigator.pop(context);
+      if (mounted) closePage(context, saved);
     } on UniqueConstraintException {
       if (mounted) message(context, 'Já existe uma cliente com esse nome.');
     } catch (_) {
@@ -126,7 +139,13 @@ class _ClientDetailsState extends State<ClientDetails> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => UnsavedGuard(
+    changed: () => _changed,
+    saving: saving,
+    child: _form(context),
+  );
+
+  Widget _form(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(widget.client == null ? 'Nova cliente' : 'Editar cliente'),
       actions: [
@@ -142,6 +161,7 @@ class _ClientDetailsState extends State<ClientDetails> {
       width: 540,
       child: Form(
         key: form,
+        onChanged: () => setState(() {}),
         // Mantenha os validadores montados mesmo quando o teclado reduzir a área visível.
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -210,24 +230,16 @@ class _ClientDetailsState extends State<ClientDetails> {
                   helperText: 'Exibidas antes de iniciar uma maca.',
                 ),
               ),
-              const SizedBox(height: 26),
-              FilledButton.icon(
-                onPressed: saving ? null : save,
-                icon: const Icon(Icons.check_rounded),
-                label: const Text('Salvar cliente'),
-              ),
-              if (widget.client != null) ...[
-                const SizedBox(height: 28),
-                const Divider(),
-                const SizedBox(height: 16),
-                ClientPackagesSection(
-                  clientId: widget.client!.id,
-                  clientName: widget.client!.name,
-                ),
-              ],
             ],
           ),
         ),
+      ),
+    ),
+    bottomNavigationBar: BottomAction(
+      child: FilledButton.icon(
+        onPressed: saving ? null : save,
+        icon: const Icon(Icons.check_rounded),
+        label: const Text('Salvar cliente'),
       ),
     ),
   );

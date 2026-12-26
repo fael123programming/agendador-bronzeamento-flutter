@@ -304,7 +304,7 @@ class ClientPackagesSection extends StatelessWidget {
       if (timers != null && timers.usingPackage(pkg.id)) {
         message(
           context,
-          'Encerre a maca que está usando este pacote primeiro.',
+          'Este pacote está em uso. Salve ou cancele a maca primeiro.',
         );
         return;
       }
@@ -329,7 +329,7 @@ class ClientPackagesSection extends StatelessWidget {
       if (timers != null && timers.usingPackage(pkg.id)) {
         message(
           context,
-          'Encerre a maca que está usando este pacote antes de excluí-lo.',
+          'Este pacote está em uso. Salve ou cancele a maca antes de excluí-lo.',
         );
         return;
       }

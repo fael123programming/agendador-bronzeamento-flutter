@@ -13,6 +13,39 @@ Decimal? parsePrice(String input) {
   return Decimal.tryParse(normalized);
 }
 
+/// "6 viradas • 1h40"
+String sessionSummary(Config config) =>
+    '${countText(config.turnArounds, 'virada', 'viradas')} • ${formatCompactTurnDuration(config.totalPlannedSeconds)}';
+
+/// Texto inicial do preço. Mostre a precisão original dos valores antigos até
+/// que sejam corrigidos.
+String priceText(Decimal? value) => value == null
+    ? ''
+    : (value.scale > 2 ? value.toString() : value.toStringAsFixed(2))
+          .replaceFirst('.', ',');
+
+class PriceField extends StatelessWidget {
+  const PriceField({super.key, required this.initial, required this.onChanged});
+  final String initial;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => TextFormField(
+    initialValue: initial,
+    selectAllOnFocus: true,
+    onChanged: onChanged,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: const InputDecoration(
+      labelText: 'Preço do bronze',
+      prefixText: 'R\$ ',
+      hintText: '0,00',
+    ),
+    validator: (s) => parsePrice(s ?? '') == null
+        ? 'Informe um preço entre 0 e 99.999.999,99.'
+        : null,
+  );
+}
+
 IconData turnStageIcon(TurnStage stage) => switch (stage) {
   TurnStage.maca => Icons.bed_outlined,
   TurnStage.cadeira => Icons.chair_alt_outlined,
@@ -40,14 +73,14 @@ class SessionFields extends StatefulWidget {
     super.key,
     required this.initial,
     required this.onChanged,
-    this.onManagePresets,
-    this.showPrice = true,
+    this.timesOnly = false,
   });
 
   final Config? initial;
   final ValueChanged<Config?> onChanged;
-  final VoidCallback? onManagePresets;
-  final bool showPrice;
+
+  /// Sem o preço nem o tempo total, que a Nova maca mostra por conta própria.
+  final bool timesOnly;
 
   @override
   State<SessionFields> createState() => _SessionFieldsState();
@@ -63,8 +96,7 @@ class _SessionFieldsState extends State<SessionFields> {
   late int chairSelection;
   late final List<TextEditingController> macaParts;
   late final List<TextEditingController> chairParts;
-  // Mostre a precisão original dos valores antigos até que sejam corrigidos.
-  late String price = _initialPrice(widget.initial?.price);
+  late String price = priceText(widget.initial?.price);
 
   List<TurnPreset> _presetsFor(TurnPresetKind kind) =>
       Get.isRegistered<TurnPresetController>()
@@ -171,16 +203,6 @@ class _SessionFieldsState extends State<SessionFields> {
   }
 
   @override
-  void didUpdateWidget(covariant SessionFields oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.showPrice != widget.showPrice) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onChanged(value);
-      });
-    }
-  }
-
-  @override
   void dispose() {
     for (final c in macaParts) {
       c.dispose();
@@ -191,14 +213,8 @@ class _SessionFieldsState extends State<SessionFields> {
     super.dispose();
   }
 
-  static String _initialPrice(Decimal? value) {
-    if (value == null) return '';
-    return (value.scale > 2 ? value.toString() : value.toStringAsFixed(2))
-        .replaceFirst('.', ',');
-  }
-
   Config? get value {
-    final parsed = widget.showPrice ? parsePrice(price) : Decimal.zero;
+    final parsed = widget.timesOnly ? Decimal.zero : parsePrice(price);
     if (parsed == null) return null;
     if (macaSelection == _customDuration && _parseControllers(macaParts) == null) {
       return null;
@@ -454,27 +470,16 @@ class _SessionFieldsState extends State<SessionFields> {
           }),
         ),
         const SizedBox(height: 22),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Duração das viradas',
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            if (widget.onManagePresets != null)
-              TextButton.icon(
-                onPressed: widget.onManagePresets,
-                icon: const Icon(Icons.tune_rounded, size: 18),
-                label: const Text('Opções'),
-              ),
-          ],
-        ),
+        Text('Duração das viradas', style: theme.textTheme.titleMedium),
         const SizedBox(height: 10),
         _stageDropdown(
           context: context,
           kind: TurnPresetKind.maca,
-          label: turns >= 3 ? 'Tempo da Maca' : 'Tempo por virada',
+          label: switch (turns) {
+            <= 2 => 'Tempo por virada',
+            <= 4 => 'Maca',
+            _ => 'Maca e de bruços',
+          },
           icon: Icons.bed_outlined,
           selection: macaSelection,
           presets: macaPresets,
@@ -485,38 +490,28 @@ class _SessionFieldsState extends State<SessionFields> {
           _stageDropdown(
             context: context,
             kind: TurnPresetKind.cadeira,
-            label: 'Tempo da Cadeira',
+            label: 'Cadeira',
             icon: Icons.chair_alt_outlined,
             selection: chairSelection,
             presets: chairPresets,
             ctrls: chairParts,
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         _TurnScheduleList(
           turns: turns,
           durations: turnDurations,
           onTapTurn: _editSingleTurn,
         ),
-        if (widget.showPrice) ...[
-          const SizedBox(height: 24),
-          TextFormField(
-            initialValue: price,
-            selectAllOnFocus: true,
+        if (!widget.timesOnly) ...[
+          const SizedBox(height: 16),
+          PriceField(
+            initial: price,
             onChanged: (s) => update(() => price = s),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'Preço do bronze',
-              prefixText: 'R\$ ',
-              hintText: '0,00',
-            ),
-            validator: (s) => parsePrice(s ?? '') == null
-                ? 'Informe um preço entre 0 e 99.999.999,99.'
-                : null,
           ),
+          const SizedBox(height: 20),
         ],
-        const SizedBox(height: 20),
-        if (valid != null)
+        if (!widget.timesOnly && valid != null)
           Card(
             child: ListTile(
               leading: Icon(
@@ -544,6 +539,7 @@ class _SessionFieldsState extends State<SessionFields> {
   }
 }
 
+/// Tempo diferente numa virada só: fica recolhido, porque quase nunca muda.
 class _TurnScheduleList extends StatelessWidget {
   const _TurnScheduleList({
     required this.turns,
@@ -559,96 +555,29 @@ class _TurnScheduleList extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final steps = TurnStep.standard.take(turns).toList();
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
-      decoration: BoxDecoration(
-        color: scheme.secondaryContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.55),
+    return Theme(
+      data: theme.copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        key: const PageStorageKey('mudar_virada'),
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Mudar uma virada'),
+        subtitle: Text(
+          durations.take(turns).map(formatCompactTurnDuration).join(' · '),
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  turns == Session.defaultTurns
-                      ? 'Sequência completa (6 viradas)'
-                      : 'Sequência das viradas',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+          for (final step in TurnStep.standard.take(turns))
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(turnStageIcon(step.stage), color: scheme.primary),
+              title: Text('${step.number} • ${step.label}'),
+              trailing: Text(
+                formatTurnDuration(durations[step.number - 1]),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: scheme.primary,
                 ),
               ),
-              Text(
-                'Toque para alterar',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          for (final step in steps)
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
               onTap: () => onTapTurn(step.number),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                child: Row(
-                  children: [
-                    Icon(
-                      turnStageIcon(step.stage),
-                      size: 18,
-                      color: scheme.onSecondaryContainer,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${step.number} • ${step.label}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurface,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: scheme.outlineVariant),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            formatTurnDuration(durations[step.number - 1]),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.edit_outlined,
-                            size: 13,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
         ],
       ),

@@ -2,16 +2,24 @@
 
 Aplicativo Flutter de gestão de macas, clientes, histórico e receita. A interface usa Material 3 em português do Brasil e acompanha o tema do celular.
 
+## Telas
+
+- **Macas**: mostra primeiro quem precisa de você (iniciar a próxima virada ou salvar o bronze) e depois as viradas em andamento, da que vence antes para a que vence depois. Tocar numa maca abre os tempos, as próximas viradas, o encerramento antecipado e o cancelamento.
+- **Clientes**: busca, ordenação e a ficha de cada cliente, com observações, pacotes e bronzes. **Editar** abre o cadastro.
+- **Anúncios**: a arte de hoje pronta para compartilhar e as outras seis da semana.
+- **Resumo**: receita, bronzes, clientes novas, pacotes e atendimentos por mês, por ano ou de todo o histórico.
+- **Ajustes** fica na engrenagem do topo (na barra lateral, em telas largas) e reúne tempos e preço, toque do alarme, alertas, backup e atualizações.
+
 ## Temporizadores
 
 - A duração informada é de **cada virada**. O preço é o do bronze completo.
 - O início de uma virada grava o prazo no SQLite e agenda um alerta local. A tela mostra o tempo restante a partir desse prazo. Suspender o Flutter não paralisa o relógio.
 - O Android agenda a virada em milissegundos. No iOS, o agendamento usa segundos inteiros. O horário é arredondado para cima na precisão de cada sistema para evitar avisos antecipados. O prazo salvo permanece o mesmo.
-- O alerta mostra o número da maca, sem nome, foto ou observações da cliente. Toque em **Próxima virada** para começar a seguinte ou em **Salvar bronze** para registrar a última. Tocar no corpo do aviso abre o app sem avançar a sessão.
-- O botão de avanço no cartão permite encerrar uma virada antecipadamente. **Cancelar maca** descarta a sessão. As duas opções pedem confirmação.
+- O alerta mostra o número da maca e o nome da cliente, também com a tela bloqueada, para identificar cada bronzeamento em andamento. Foto, telefone e observações não aparecem. Toque em **Próxima virada** para começar a seguinte ou em **Salvar bronze** para registrar a última. No Android, os outros botões do aviso encurtam ou alongam a próxima virada. Tocar no corpo do aviso abre o app sem avançar a sessão.
+- Toque na maca para ajustar os tempos. **Encerrar virada agora** conclui a virada antes da hora e **Cancelar maca** descarta a sessão. As duas opções pedem confirmação.
 - O tempo nos relatórios é o previsto. Ele soma a duração configurada de todas as viradas e desconsidera os intervalos de espera.
 
-No Android, habilite as notificações com som e o acesso a **Alarmes e lembretes**. Confira o volume de **alarmes**. Ao vencer a virada, um [alarme exato do Android](https://developer.android.com/develop/background-work/services/alarms) inicia o toque em repetição mesmo com a tela apagada. Abrir o painel de notificações ou o app mantém o som. Use **Próxima virada**, **Salvar bronze** ou cancele a sessão pelo cartão. Se duas macas vencerem, cada uma terá seu próprio aviso e o toque continuará até resolver a última pendência.
+No Android, habilite as notificações com som e o acesso a **Alarmes e lembretes**. Confira o volume de **alarmes**. Ao vencer a virada, um [alarme exato do Android](https://developer.android.com/develop/background-work/services/alarms) inicia o toque em repetição mesmo com a tela apagada. Abrir o painel de notificações ou o app mantém o som. Use **Próxima virada**, **Salvar bronze** ou **Cancelar maca**. Se duas macas vencerem, cada uma terá seu próprio aviso e o toque continuará até resolver a última pendência.
 
 Durante o toque, o Android mantém um serviço em primeiro plano do tipo [systemExempted](https://developer.android.com/develop/background-work/services/fgs/service-types) associado ao alarme exato. Esse tipo de serviço precisa ser declarado no Google Play Console antes de distribuir a atualização pela loja.
 
@@ -21,9 +29,9 @@ Bloquear a tela é compatível com as sessões em andamento. Forçar a parada do
 
 ## Dados locais
 
-A migração da versão 1 para a 2 cria a tabela de sessões ativas e recalcula a quantidade de bronzes por cliente. Importação e exportação incluem cadastros, fotos, observações, histórico e valores padrão. Os temporizadores em curso ficam no aparelho de origem. A importação substitui os dados locais em uma transação e exige que todas as macas estejam livres. Guarde os arquivos de backup em local privado.
+O banco está na versão 6 e é atualizado ao abrir o app, sem perder os dados de versões anteriores. Importação e exportação ficam em **Ajustes → Backup** e incluem cadastros, fotos das clientes, observações, histórico, pacotes, tempos e preço, dados da marca e anúncios. As fotos de fundo dos anúncios ficam no aparelho de origem. Os temporizadores em curso ficam no aparelho de origem. A importação substitui os dados locais em uma transação e exige que todas as macas estejam livres. Guarde os arquivos de backup em local privado.
 
-A importação aceita backups das versões 1 e 2 do banco. Se a estrutura for incompatível ou houver registros inválidos, como nomes duplicados após desconsiderar maiúsculas e espaços nas extremidades, a operação é desfeita e os dados locais são preservados.
+A importação aceita backups das versões 1 a 6 do banco. Se a estrutura for incompatível ou houver registros inválidos, como nomes duplicados após desconsiderar maiúsculas e espaços nas extremidades, a operação é desfeita e os dados locais são preservados.
 
 ## Desenvolvimento
 

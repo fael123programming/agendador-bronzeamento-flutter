@@ -43,7 +43,7 @@ class _DatabaseState extends State<Database> {
 
   Future<void> restore() async {
     if (Get.find<TimerController>().sessions.isNotEmpty) {
-      message(context, 'Encerre as macas antes de importar um backup.');
+      message(context, 'Salve ou cancele as macas em uso antes de importar um backup.');
       return;
     }
     final result = await FilePicker.platform.pickFiles();
@@ -101,7 +101,7 @@ class _DatabaseState extends State<Database> {
   Widget build(BuildContext context) => PopScope(
     canPop: !working,
     child: Scaffold(
-      appBar: AppBar(title: const Text('Base de dados')),
+      appBar: AppBar(title: const Text('Backup')),
       body: Content(
         child: Obx(() {
           final years =
