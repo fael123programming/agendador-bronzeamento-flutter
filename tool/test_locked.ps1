@@ -1,4 +1,4 @@
-# Execute na raiz do projeto, em um emulador de teste dedicado.
+﻿# Execute na raiz do projeto, em um emulador de teste dedicado.
 param([string]$Device = 'emulator-5574', [string]$Adb = 'adb')
 $ErrorActionPreference = 'Stop'
 if ($Device -notmatch '^emulator-[0-9]+$') { throw 'Use um emulador de teste.' }
@@ -73,16 +73,16 @@ try {
     Write-Output "Primeira verificação em $([long](Invoke-TestDevice shell date '+%s%3N') - $start) ms"
     $first = @((Invoke-TestDevice shell dumpsys notification) -match "NotificationRecord\(.*pkg=$package ")
     $first | Select-Object -First 3
-    $onTime = ($first -match 'id=200005 ') -and -not ($first -match 'id=200009 ')
+    $onTime = ($first -match 'id=300007 ') -and -not ($first -match 'id=300013 ')
     Wait-DeviceDeadline ($start + 31000)
     $power = Invoke-TestDevice shell dumpsys power
     if (-not ($power -match 'mWakefulness=Asleep|mWakefulness=Dozing')) { throw 'A tela não está em suspensão.' }
     $records = @((Invoke-TestDevice shell dumpsys notification) -match "NotificationRecord\(.*pkg=$package ")
     $records | Select-Object -First 4
-    foreach ($id in 200005,200009) {
+    foreach ($id in 300007,300013) {
         if (-not ($records -match "id=$id ")) { throw "Alerta $id ausente com a tela apagada." }
     }
-    if ($records -match 'id=200013 ') { throw 'O alarme cancelado disparou.' }
+    if ($records -match 'id=300019 ') { throw 'O alarme cancelado disparou.' }
     Wait-DeviceDeadline ($start + 48000)
     $power = Invoke-TestDevice shell dumpsys power
     if (-not ($power -match 'mWakefulness=Asleep|mWakefulness=Dozing')) { throw 'A tela foi acordada pelo alarme.' }

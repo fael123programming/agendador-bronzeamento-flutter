@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/app_updater.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.dark);
   final config = Get.put(ConfigController());
+  final presets = Get.put(TurnPresetController());
   final clients = Get.put(ClientController());
   final history = Get.put(BronzeController());
   final alerts = NotificationService();
@@ -32,6 +34,7 @@ Future<void> main() async {
   }
 
   await config.fetch();
+  await presets.fetch();
   await clients.fetch();
   await history.fetch();
   NotificationResponse? launch;

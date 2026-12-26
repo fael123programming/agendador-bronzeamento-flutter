@@ -2,6 +2,7 @@ import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
+import 'package:agendador_bronzeamento/views/settings/screens/turn_presets/turn_presets.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -57,6 +58,9 @@ class _DefaultValuesState extends State<DefaultValues> {
             SessionFields(
               initial: controller.current.value,
               onChanged: (config) => draft = config,
+              onManagePresets: widget.first
+                  ? null
+                  : () => openPage(context, const TurnPresetsPage()),
             ),
             const SizedBox(height: 28),
             FilledButton.icon(

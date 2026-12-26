@@ -1,6 +1,7 @@
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -17,6 +18,8 @@ class BedCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final s = session;
     final localEnd = s.deadline?.toLocal();
+    final step = s.currentStep;
+    final nextStep = s.nextStep;
 
     Future<void> act({bool discard = false, bool skip = false}) async {
       try {
@@ -96,7 +99,55 @@ class BedCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              if (step != null) ...[
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ready
+                          ? scheme.primaryContainer
+                          : scheme.secondaryContainer.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          ready
+                              ? (nextStep != null
+                                    ? turnStageIcon(nextStep.stage)
+                                    : Icons.check_circle_outline_rounded)
+                              : turnStageIcon(step.stage),
+                          size: 18,
+                          color: ready
+                              ? scheme.onPrimaryContainer
+                              : scheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            ready
+                                ? (nextStep != null
+                                      ? 'Próxima: ${nextStep.label}'
+                                      : 'Todas as viradas concluídas')
+                                : step.label,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: ready
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: Wrap(
@@ -126,28 +177,65 @@ class BedCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  for (var i = 1; i <= s.turns; i++)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: LinearProgressIndicator(
-                          minHeight: 7,
-                          borderRadius: BorderRadius.circular(8),
-                          color: color,
-                          backgroundColor: scheme.surfaceContainerHighest,
-                          stopIndicatorRadius: 0,
-                          value: i < s.turn
-                              ? 1
-                              : i > s.turn
-                              ? 0
-                              : 1 - remaining / s.seconds,
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Row(
+                  children: [
+                    for (var i = 1; i <= s.turns; i++)
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: i == s.turns
+                                ? 0
+                                : (s.turns > 2 && i % 2 == 0 ? 10 : 4),
+                          ),
+                          child: LinearProgressIndicator(
+                            minHeight: 7,
+                            borderRadius: BorderRadius.circular(8),
+                            color: color,
+                            backgroundColor: scheme.surfaceContainerHighest,
+                            stopIndicatorRadius: 0,
+                            value: i < s.turn
+                                ? 1
+                                : i > s.turn
+                                ? 0
+                                : 1 - remaining / s.seconds,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
+              if (s.turns == Session.defaultTurns) ...[
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Row(
+                    children: [
+                      for (final (stageIndex, title) in const [
+                        'Maca',
+                        'Cadeira',
+                        'De bruços',
+                      ].indexed)
+                        Expanded(
+                          child: Text(
+                            title,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: (s.turn - 1) ~/ 2 == stageIndex
+                                  ? color
+                                  : scheme.onSurfaceVariant,
+                              fontWeight: (s.turn - 1) ~/ 2 == stageIndex
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               if (ready)
                 Padding(

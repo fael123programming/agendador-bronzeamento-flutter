@@ -2,6 +2,8 @@ import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exception.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
+import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/views/bronzes/bronzes.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +52,11 @@ void main() {
       expect((await f.db.database).path, file);
       expect((await f.db.selectAllClients()).single.bronzes.value, 1);
       expect((await f.db.selectConfig())!.seconds, 10);
+      expect((await f.db.selectConfig())!.turnArounds, 2);
+      expect(
+        (await f.db.selectTurnPresets()).map((p) => p.seconds),
+        containsAll([1800, 1500, 1200, 900, 10]),
+      );
       expect(
         (await f.db.selectAllBronzes()).single.price,
         Decimal.parse('30.5'),
@@ -57,6 +64,181 @@ void main() {
       expect(await f.db.sessions(), isEmpty);
       await f.timers.start(1, defaults());
       expect(await f.db.sessions(), hasLength(1));
+    },
+  );
+
+  test(
+    'atualização da versão 2 preserva macas ativas, amplia para 6 viradas e atualiza padrão 4 para 6',
+    () async {
+      final file = join(f.dir.path, 'base_de_dados.db');
+      final v2 = await openDatabase(
+        file,
+        version: 2,
+        onCreate: (db, _) async {
+          await db.execute(DatabaseHelper.clientTable);
+          await db.execute(DatabaseHelper.bronzeTable);
+          await db.execute(DatabaseHelper.configTable);
+          await db.execute('''
+            CREATE TABLE ActiveSession (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              clientId INTEGER NOT NULL UNIQUE REFERENCES Client(id) ON DELETE RESTRICT,
+              bed INTEGER NOT NULL UNIQUE CHECK (bed > 0),
+              seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86399),
+              turns INTEGER NOT NULL CHECK (turns BETWEEN 1 AND 4),
+              turn INTEGER NOT NULL CHECK (turn BETWEEN 1 AND turns),
+              price TEXT NOT NULL,
+              startedAt TEXT NOT NULL,
+              deadline INTEGER
+            )
+          ''');
+        },
+      );
+      await v2.insert(
+        'Config',
+        Config(
+          defaultHours: 0,
+          defaultMins: 25,
+          defaultSecs: 0,
+          turnArounds: 4,
+          price: Decimal.parse('80.00'),
+        ).toMap(),
+      );
+      await v2.insert('Client', newClient('Ana').toMap());
+      await v2.insert('Client', newClient('Bia').toMap());
+      await v2.insert('ActiveSession', {
+        'clientId': 1,
+        'bed': 1,
+        'seconds': 1500,
+        'turns': 4,
+        'turn': 2,
+        'price': '80',
+        'startedAt': f.time.toIso8601String(),
+        'deadline': f.time.toUtc().add(const Duration(minutes: 25)).microsecondsSinceEpoch,
+      });
+      await v2.close();
+
+      final upgradedConfig = (await f.db.selectConfig())!;
+      expect(upgradedConfig.turnArounds, 6);
+      expect(upgradedConfig.seconds, 1500);
+      expect(
+        (await f.db.selectTurnPresets()).map((p) => p.seconds).toList(),
+        [1800, 1500, 1200, 900],
+      );
+      final restored = await f.db.sessions();
+      expect(restored, hasLength(1));
+      expect(restored.single.clientId, 1);
+      expect(restored.single.turn, 2);
+
+      // Agora a tabela ActiveSession deve aceitar sessões de 6 viradas.
+      await f.timers.restore();
+      await f.timers.start(2, defaults(turns: 6));
+      expect((await f.db.sessions()).last.turns, 6);
+    },
+  );
+
+  test(
+    'atualização da versão 2 preserva a sequência de IDs mesmo sem macas ativas',
+    () async {
+      final file = join(f.dir.path, 'base_de_dados.db');
+      final v2 = await openDatabase(
+        file,
+        version: 2,
+        onCreate: (db, _) async {
+          await db.execute(DatabaseHelper.clientTable);
+          await db.execute(DatabaseHelper.bronzeTable);
+          await db.execute(DatabaseHelper.configTable);
+          await db.execute('''
+            CREATE TABLE ActiveSession (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              clientId INTEGER NOT NULL UNIQUE REFERENCES Client(id) ON DELETE RESTRICT,
+              bed INTEGER NOT NULL UNIQUE CHECK (bed > 0),
+              seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86399),
+              turns INTEGER NOT NULL CHECK (turns BETWEEN 1 AND 4),
+              turn INTEGER NOT NULL CHECK (turn BETWEEN 1 AND turns),
+              price TEXT NOT NULL,
+              startedAt TEXT NOT NULL,
+              deadline INTEGER
+            )
+          ''');
+        },
+      );
+      await v2.insert('Config', defaults().toMap());
+      await v2.insert('Client', newClient('Ana').toMap());
+      await v2.insert('ActiveSession', {
+        'id': 12,
+        'clientId': 1,
+        'bed': 1,
+        'seconds': 60,
+        'turns': 2,
+        'turn': 1,
+        'price': '59.9',
+        'startedAt': f.time.toIso8601String(),
+        'deadline': f.time.toUtc().add(const Duration(seconds: 60)).microsecondsSinceEpoch,
+      });
+      await v2.delete('ActiveSession');
+      await v2.close();
+
+      await f.timers.start(1, defaults(turns: 6));
+      expect(f.timers.sessions.single.id, greaterThan(12));
+    },
+  );
+
+  test(
+    'opções de virada salvam em ordem decrescente, editam, excluem e bloqueiam duplicatas',
+    () async {
+      await f.presets.fetch();
+      expect(
+        f.presets.presets.map((p) => p.seconds).toList(),
+        [1800, 1500, 1200, 900],
+      );
+      final created = await f.presets.save(
+        const TurnPreset.toSave(seconds: 2100, label: 'Sol fraco'),
+      );
+      expect(created.id, greaterThan(0));
+      expect(f.presets.presets.first.displayName, '35 min • Sol fraco');
+      await expectLater(
+        f.presets.save(const TurnPreset.toSave(seconds: 2100)),
+        throwsA(isA<UniqueConstraintException>()),
+      );
+      final relabeled = await f.presets.save(
+        created.copyWith(label: 'Sol ameno'),
+      );
+      expect(relabeled.displayName, '35 min • Sol ameno');
+      final updated = await f.presets.save(
+        relabeled.copyWith(seconds: 1320, label: 'Pele clara'),
+      );
+      expect(updated.formattedDuration, '22 min');
+      expect(f.presets.findBySeconds(1320)?.label, 'Pele clara');
+      await f.presets.delete(updated);
+      expect(f.presets.findBySeconds(1320), isNull);
+    },
+  );
+
+  test(
+    'backup versão 3 exporta e importa opções de virada e rejeita opções inválidas',
+    () async {
+      await f.config.save(defaults(turns: 6));
+      await f.presets.fetch();
+      await f.presets.save(
+        const TurnPreset.toSave(seconds: 1380, label: 'Pele sensível'),
+      );
+      await f.clients.save(newClient('Ana'));
+      final file = join(f.dir.path, 'backup_v3.db');
+      await f.db.exportTo(file);
+      for (final p in f.presets.presets.toList()) {
+        await f.presets.delete(p);
+      }
+      expect(await f.db.selectTurnPresets(), isEmpty);
+      await f.db.importFrom(file);
+      await f.presets.fetch();
+      expect(f.presets.findBySeconds(1380)?.label, 'Pele sensível');
+
+      // Backup v3 adulterado com id inválido na TurnPreset deve ser recusado.
+      final corrupt = await openDatabase(file);
+      await corrupt.update('TurnPreset', {'id': -1}, where: 'seconds = 1380');
+      await corrupt.close();
+      await expectLater(f.db.importFrom(file), throwsFormatException);
+      expect(f.presets.findBySeconds(1380)?.label, 'Pele sensível');
     },
   );
 

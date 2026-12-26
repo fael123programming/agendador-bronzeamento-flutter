@@ -1,4 +1,5 @@
 import 'package:agendador_bronzeamento/database/database_helper.dart';
+import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:decimal/decimal.dart';
 import 'package:get/get.dart';
 
@@ -23,7 +24,7 @@ class Config {
       defaultSecs < 60 &&
       seconds > 0 &&
       turnArounds >= 1 &&
-      turnArounds <= 4 &&
+      turnArounds <= Session.maxTurns &&
       price >= Decimal.zero;
 
   factory Config.fromMap(Map<String, dynamic> map) => Config(

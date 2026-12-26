@@ -2,6 +2,7 @@ import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:file_picker/file_picker.dart';
@@ -57,6 +58,9 @@ class _DatabaseState extends State<Database> {
     }
     await DatabaseHelper().importFrom(file.path!);
     await Get.find<ConfigController>().fetch();
+    if (Get.isRegistered<TurnPresetController>()) {
+      await Get.find<TurnPresetController>().fetch();
+    }
     await Get.find<ClientController>().fetch();
     await history.fetch();
     if (mounted) message(context, 'Backup importado.');

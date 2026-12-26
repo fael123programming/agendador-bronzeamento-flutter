@@ -24,7 +24,7 @@ void main() {
       clientId: 8,
       bed: 2,
       seconds: 120,
-      turns: 2,
+      turns: 6,
       turn: 1,
       price: Decimal.zero,
       startedAt: start,
@@ -68,7 +68,7 @@ void main() {
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     test(
-      '$platform não antecipa a virada ao converter o prazo nativo',
+      '$platform não antecipa a virada e inclui o nome da cliente no alerta',
       () async {
         debugDefaultTargetPlatformOverride = platform;
         final android = platform == TargetPlatform.android;
@@ -87,9 +87,9 @@ void main() {
             schedules.add(call.arguments as Map<Object?, Object?>);
           }
           if (call.method == 'pending') {
-            return call.arguments == true ? {5: 'maca/1/1/123'} : {};
+            return call.arguments == true ? {7: 'maca/1/1/123'} : {};
           }
-          if (call.method == 'ringing') return [5];
+          if (call.method == 'ringing') return [7];
           return null;
         });
         messenger.setMockMethodCallHandler(channel, (call) async {
@@ -122,15 +122,20 @@ void main() {
             clientId: 8,
             bed: 2,
             seconds: 120,
-            turns: 2,
+            turns: 6,
             turn: 1,
             price: Decimal.zero,
             startedAt: start,
             deadline: end,
           );
-          await alerts.schedule(s);
+          await alerts.schedule(s, clientName: 'Ana Clara');
           final data = schedules.removeLast();
           expect(data['payload'], s.payload);
+          expect(data['title'], 'Maca 2 • Ana Clara');
+          expect(
+            data['body'],
+            'Hora de virar (1/6) — Próxima: Maca • Lado esquerdo',
+          );
           final DateTime native;
           if (android) {
             expect(data['action'], 'next');
@@ -155,10 +160,10 @@ void main() {
         }
         expect(await alerts.pending(), isEmpty);
         final active = await alerts.pending(includeRinging: true);
-        expect(await alerts.ringing(), android ? {5} : null);
-        await alerts.cancel(5);
+        expect(await alerts.ringing(), android ? {7} : null);
+        await alerts.cancel(7);
         if (android) {
-          expect(active[5], 'maca/1/1/123');
+          expect(active[7], 'maca/1/1/123');
           expect(calls.where((c) => c == 'schedule'), hasLength(4));
           expect(calls.last, 'cancel');
         } else {
@@ -168,19 +173,76 @@ void main() {
     );
   }
 
-  test('toque do alarme consulta, seleciona e testa via canal nativo', () async {
+  test('formata todas as 6 etapas reais do bronzeamento no alerta', () {
+    final start = DateTime.utc(2026, 5, 1, 10);
+    Session turn(int number) => Session(
+      id: 1,
+      bed: 3,
+      clientId: 1,
+      seconds: 1500,
+      turns: 6,
+      turn: number,
+      price: Decimal.parse('80'),
+      startedAt: start,
+      deadline: start.add(const Duration(minutes: 25)),
+    );
+
+    final expectedBodies = [
+      'Hora de virar (1/6) — Próxima: Maca • Lado esquerdo',
+      'Hora de virar (2/6) — Próxima: Cadeira (sentada) • Lado direito',
+      'Hora de virar (3/6) — Próxima: Cadeira (sentada) • Lado esquerdo',
+      'Hora de virar (4/6) — Próxima: Maca (de bruços) • Lado direito',
+      'Hora de virar (5/6) — Próxima: Maca (de bruços) • Lado esquerdo',
+      'Fim do bronze (6/6) — Todas as viradas concluídas.',
+    ];
+
+    for (var i = 1; i <= 6; i++) {
+      final alert = NotificationService.formatAlert(
+        turn(i),
+        clientName: 'Juliana',
+      );
+      expect(alert.title, 'Maca 3 • Juliana');
+      expect(alert.body, expectedBodies[i - 1]);
+    }
+  });
+
+  test('toque do alarme lista, reproduz amostra e salva dentro do app', () async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final calls = <String>[];
-    var picked = <String, Object?>{'custom': false, 'title': 'Argon'};
+    final calls = <(String, Object?)>[];
+    var current = <String, Object?>{
+      'custom': false,
+      'title': 'Argon',
+      'uri': null,
+    };
     messenger.setMockMethodCallHandler(alarms, (call) async {
-      calls.add(call.method);
+      calls.add((call.method, call.arguments));
       switch (call.method) {
         case 'alarmSound':
-          return picked;
-        case 'pickAlarmSound':
-          picked = {'custom': true, 'title': 'Alvorada'};
-          return picked;
+          return current;
+        case 'listAlarmSounds':
+          return {
+            'selectedUri': current['uri'],
+            'defaultTitle': 'Argon',
+            'items': [
+              {
+                'uri': 'content://media/alarm/1',
+                'title': 'Alvorada',
+                'category': 'alarm',
+              },
+              {
+                'uri': 'content://media/notif/2',
+                'title': 'Sino Suave',
+                'category': 'notification',
+              },
+            ],
+          };
+        case 'setAlarmSound':
+          final uri = call.arguments as String?;
+          current = uri == null
+              ? {'custom': false, 'title': 'Argon', 'uri': null}
+              : {'custom': true, 'title': 'Alvorada', 'uri': uri};
+          return current;
         case 'previewAlarmSound':
           return true;
         case 'stopAlarmPreview':
@@ -194,23 +256,65 @@ void main() {
     expect(initial.custom, isFalse);
     expect(initial.label, 'Padrão do alarme (Argon)');
 
-    final chosen = await NotificationService.pickAlarmSound();
-    expect(chosen?.custom, isTrue);
-    expect(chosen?.label, 'Alvorada');
+    final catalog = await NotificationService.listAlarmSounds();
+    expect(catalog.defaultTitle, 'Argon');
+    expect(catalog.items, hasLength(2));
+    expect(catalog.items.first.title, 'Alvorada');
+    expect(catalog.items.last.category, 'notification');
 
-    expect(await NotificationService.previewAlarmSound(), isTrue);
+    expect(
+      await NotificationService.previewAlarmSound(
+        uri: 'content://media/alarm/1',
+        useSaved: false,
+      ),
+      isTrue,
+    );
+    final chosen = await NotificationService.setAlarmSound(
+      'content://media/alarm/1',
+    );
+    expect(chosen.custom, isTrue);
+    expect(chosen.label, 'Alvorada');
+
     await NotificationService.stopAlarmPreview();
-    expect(calls, [
+    expect(calls.map((c) => c.$1).toList(), [
       'alarmSound',
-      'pickAlarmSound',
+      'listAlarmSounds',
       'previewAlarmSound',
+      'setAlarmSound',
       'stopAlarmPreview',
     ]);
+    expect(calls[2].$2, {'uri': 'content://media/alarm/1'});
     expect(
       const AlarmSound(custom: false, title: '  ').label,
       'Padrão do alarme do celular',
     );
     expect(const AlarmSound(custom: true).label, 'Toque personalizado');
+  });
+
+  test('recebe evento nativo sessionsChanged e consulta syncVersion', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(alarms, (call) async {
+      if (call.method == 'syncVersion') return 3;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(alarms, null));
+
+    expect(await NotificationService.nativeSyncVersion(), 3);
+    final seen = <int>[];
+    void listener(int version) => seen.add(version);
+    NotificationService.addSessionsChangedListener(listener);
+    addTearDown(
+      () => NotificationService.removeSessionsChangedListener(listener),
+    );
+    await messenger.handlePlatformMessage(
+      alarms.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('sessionsChanged', 4),
+      ),
+      (_) {},
+    );
+    expect(seen, [4]);
   });
 
   test('localização pt-BR formata hora 24h e números corretamente', () {

@@ -3,6 +3,7 @@ import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
@@ -14,6 +15,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class FakeAlerts implements RepeatingAlerts {
   final scheduled = <int, Session>{};
+  final clientNames = <int, String?>{};
   bool denied = false, fail = false;
   int calls = 0;
   bool failPending = false;
@@ -27,10 +29,11 @@ class FakeAlerts implements RepeatingAlerts {
   }
 
   @override
-  Future<void> schedule(Session session) async {
+  Future<void> schedule(Session session, {String? clientName}) async {
     calls++;
     if (session.alarmId == failScheduleId) throw StateError('Alarme inválido');
     scheduled[session.alarmId] = session;
+    clientNames[session.alarmId] = clientName;
     silent.remove(session.alarmId);
     if (fail) throw StateError('Falha de agendamento');
   }
@@ -49,6 +52,7 @@ class FakeAlerts implements RepeatingAlerts {
   Future<void> cancel(int id) async {
     if (id == failCancelId) throw StateError('Erro ao cancelar');
     scheduled.remove(id);
+    clientNames.remove(id);
     if (failAfterCancel) throw StateError('Falha após remover o aviso');
   }
 }
@@ -70,6 +74,7 @@ class Fixture {
   final clients = Get.put(ClientController());
   final history = Get.put(BronzeController());
   final config = Get.put(ConfigController());
+  final presets = Get.put(TurnPresetController());
   DateTime time = DateTime(2026, 2, 28, 23, 59, 55);
   late TimerController timers;
   late Directory dir;

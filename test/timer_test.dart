@@ -329,7 +329,7 @@ void main() {
       f.alerts.denied = false;
       for (final bad in [
         defaults(turns: 0),
-        defaults(turns: 5),
+        defaults(turns: 7),
         defaults(seconds: 0),
         defaults(seconds: 60),
       ]) {
@@ -382,11 +382,11 @@ void main() {
     expect(f.alerts.scheduled.values.single.payload, second.payload);
   });
 
-  test('a quarta virada e a primeira de outra maca não colidem', () async {
-    await f.timers.start(1, defaults(turns: 4));
+  test('a sexta virada e a primeira de outra maca não colidem', () async {
+    await f.timers.start(1, defaults(turns: 6));
     await f.timers.start(2, defaults());
     final ids = <int>{f.timers.sessions.last.alarmId};
-    for (var i = 1; i <= 4; i++) {
+    for (var i = 1; i <= 6; i++) {
       final current = f.timers.sessions.first;
       expect(current.turn, i);
       expect(ids.add(current.alarmId), isTrue);
@@ -394,8 +394,68 @@ void main() {
       await f.timers.respond(current.alarmId, current.payload, current.action);
     }
     expect(f.timers.sessions.single.clientId, 2);
-    expect(f.history.bronzes.single.turnArounds, 4);
+    expect(f.history.bronzes.single.turnArounds, 6);
   });
+
+  test('envia o nome da cliente no alarme e atualiza ao renomear', () async {
+    await f.timers.start(1, defaults(turns: 6));
+    final s = f.timers.sessions.single;
+    expect(f.alerts.clientNames[s.alarmId], 'Ana');
+    final edited = newClient('Ana Beatriz')..id = 1;
+    await f.clients.save(edited);
+    await f.timers.reconcile();
+    expect(f.alerts.clientNames[s.alarmId], 'Ana Beatriz');
+  });
+
+  test(
+    'syncFromNative sincroniza virada e bronze confirmados em segundo plano na tela bloqueada',
+    () async {
+      await f.config.save(defaults(turns: 2));
+      await f.timers.start(1, defaults(turns: 2));
+      final s = f.timers.sessions.single;
+      final db = await f.db.database;
+
+      // Simula o BedAlarmActionReceiver avançando de virada 1 -> 2 no SQLite.
+      final nextDeadline = f.time
+          .add(const Duration(seconds: 20))
+          .toUtc()
+          .microsecondsSinceEpoch;
+      await db.update(
+        'ActiveSession',
+        {'turn': 2, 'deadline': nextDeadline},
+        where: 'id = ? AND turn = 1',
+        whereArgs: [s.id],
+      );
+      await f.timers.syncFromNative();
+      expect(f.timers.sessions.single.turn, 2);
+      expect(f.timers.sessions.single.deadline?.microsecondsSinceEpoch, nextDeadline);
+
+      // Simula o BedAlarmActionReceiver concluindo o bronze no SQLite.
+      await db.delete('ActiveSession', where: 'id = ?', whereArgs: [s.id]);
+      await db.insert('Bronze', {
+        'clientId': s.clientId,
+        'totalSecs': s.seconds,
+        'turnArounds': s.turns,
+        'price': s.price.toString(),
+        'timestamp': s.startedAt.toIso8601String().replaceFirst('T', ' '),
+      });
+      await db.rawUpdate(
+        'UPDATE Client SET bronzes = bronzes + 1 WHERE id = ?',
+        [s.clientId],
+      );
+      await f.timers.syncFromNative();
+
+      expect(f.timers.sessions, isEmpty);
+      expect(f.history.bronzes, hasLength(1));
+      expect(f.clients.findById(1)!.bronzes.value, 1);
+
+      // Garante que o formato do timestamp gravado em Kotlin passa no import/export.
+      final backup = '${f.dir.path}/sync_native_backup.db';
+      await f.db.exportTo(backup);
+      await f.db.importFrom(backup);
+      expect((await f.db.selectAllBronzes()), hasLength(1));
+    },
+  );
 
   test(
     'sessão ativa bloqueia duplicidade e exclusão mesmo após renomear',

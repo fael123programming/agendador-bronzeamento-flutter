@@ -7,6 +7,8 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
@@ -16,18 +18,39 @@ import androidx.core.app.NotificationCompat
 // aviso, e só a confirmação da última pendência encerra o serviço.
 class BedAlarmService : Service() {
     companion object {
-        private const val CHANNEL = "viradas_v1"
+        internal const val CHANNEL = "viradas_v1"
+        @Volatile
         var current: BedAlarmService? = null
             private set
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
     private var foregroundId: Int? = null
     private val displayed = mutableSetOf<Int>()
+    private val displayedContent = mutableMapOf<Int, Pair<String, String>>()
+    @Volatile
+    private var ringingSnapshot: List<Int> = emptyList()
     val isPlaying: Boolean
         get() = player?.let { it.isLooping && it.isPlaying } == true
     val ringing: List<Int>
-        get() = if (player != null) displayed.toList() else emptyList()
+        get() = ringingSnapshot
+
+    private fun updateRingingSnapshot() {
+        ringingSnapshot = if (player != null) displayed.toList() else emptyList()
+    }
+
+    fun refreshOnMain(after: (() -> Unit)? = null) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            refresh()
+            after?.invoke()
+        } else {
+            mainHandler.post {
+                if (current === this) refresh()
+                after?.invoke()
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?) = null
 
@@ -51,6 +74,7 @@ class BedAlarmService : Service() {
             }
         }
         val first = due.first()
+        val firstContent = first.title to first.body
         if (foregroundId != first.id) {
             try {
                 startForeground(first.id, notification(first))
@@ -61,12 +85,27 @@ class BedAlarmService : Service() {
             }
             foregroundId = first.id
             displayed.add(first.id)
+            displayedContent[first.id] = firstContent
+        } else if (displayedContent[first.id] != firstContent) {
+            manager.notify(first.id, notification(first))
+            displayedContent[first.id] = firstContent
         }
         for (alarm in due.drop(1)) {
-            if (displayed.add(alarm.id)) manager.notify(alarm.id, notification(alarm))
+            val content = alarm.title to alarm.body
+            if (displayed.add(alarm.id) || displayedContent[alarm.id] != content) {
+                manager.notify(alarm.id, notification(alarm))
+                displayedContent[alarm.id] = content
+            }
         }
-        displayed.retainAll(due.map { it.id }.toSet())
+        val activeIds = due.map { it.id }.toSet()
+        val staleIds = displayed.filter { it !in activeIds }
+        displayed.retainAll(activeIds)
+        displayedContent.keys.retainAll(activeIds)
+        for (staleId in staleIds) {
+            manager.cancel(staleId)
+        }
         if (player == null) play()
+        updateRingingSnapshot()
         return true
     }
 
@@ -75,6 +114,8 @@ class BedAlarmService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         foregroundId = null
         displayed.clear()
+        displayedContent.clear()
+        ringingSnapshot = emptyList()
         stopSelf()
         return false
     }
@@ -88,8 +129,16 @@ class BedAlarmService : Service() {
         return false
     }
 
-    private fun notification(alarm: BedAlarm, silent: Boolean = true) =
-        NotificationCompat.Builder(this, CHANNEL)
+    private fun notification(alarm: BedAlarm, silent: Boolean = true): android.app.Notification {
+        val confirmAction = NotificationCompat.Action.Builder(
+            0,
+            alarm.label,
+            alarm.confirmInBackground(this),
+        )
+            .setAuthenticationRequired(false)
+            .setShowsUserInterface(false)
+            .build()
+        return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_wb_sunny)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -97,8 +146,9 @@ class BedAlarmService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentTitle(alarm.title)
             .setContentText(alarm.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alarm.body))
             .setContentIntent(alarm.open(this))
-            .addAction(0, alarm.label, alarm.open(this, confirm = true))
+            .addAction(confirmAction)
             .setOngoing(true)
             .setAutoCancel(false)
             .apply {
@@ -108,8 +158,13 @@ class BedAlarmService : Service() {
             }
             .setSilent(silent)
             .build()
+    }
 
     fun reloadSound() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { if (current === this) reloadSound() }
+            return
+        }
         if (player != null) {
             releaseAudio()
             play()
@@ -130,6 +185,7 @@ class BedAlarmService : Service() {
         try {
             val audio = MediaPlayer()
             player = audio
+            updateRingingSnapshot()
             audio.setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -167,6 +223,7 @@ class BedAlarmService : Service() {
     private fun releaseAudio() {
         val audio = player
         player = null
+        ringingSnapshot = emptyList()
         audio?.release()
     }
 

@@ -2,6 +2,7 @@ import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exc
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
@@ -35,13 +36,15 @@ class DatabaseHelper {
 
   static Future<Database> openStore(String path) => openDatabase(
     path,
-    version: 2,
+    version: 3,
     onConfigure: (db) => db.execute(enableForeignKeys),
     onCreate: (db, version) async {
       await db.execute(clientTable);
       await db.execute(bronzeTable);
       await db.execute(configTable);
       await db.execute(sessionTable);
+      await db.execute(turnPresetTable);
+      await _seedDefaultPresets(db);
     },
     onUpgrade: (db, old, version) async {
       if (old < 2) {
@@ -49,9 +52,94 @@ class DatabaseHelper {
         await db.execute(_clientIndex);
         await db.execute(_recount);
       }
+      if (old < 3) {
+        if (old >= 2) {
+          int? previousSeq;
+          final hasSequence = (await db.query(
+            'sqlite_master',
+            columns: ['name'],
+            where: "type = 'table' AND name = 'sqlite_sequence'",
+          )).isNotEmpty;
+          if (hasSequence) {
+            final seqRows = await db.query(
+              'sqlite_sequence',
+              columns: ['seq'],
+              where: "name = 'ActiveSession'",
+              limit: 1,
+            );
+            if (seqRows.isNotEmpty) {
+              previousSeq = seqRows.single['seq'] as int?;
+            }
+          }
+          await db.execute(
+            'ALTER TABLE ActiveSession RENAME TO ActiveSession_old',
+          );
+          await db.execute(sessionTable);
+          await db.execute('''
+            INSERT INTO ActiveSession (
+              id, clientId, bed, seconds, turns, turn, price, startedAt, deadline
+            )
+            SELECT id, clientId, bed, seconds, turns, turn, price, startedAt, deadline
+            FROM ActiveSession_old
+          ''');
+          await db.execute('DROP TABLE ActiveSession_old');
+          if (previousSeq != null && previousSeq > 0) {
+            final currentSeq = await db.query(
+              'sqlite_sequence',
+              columns: ['seq'],
+              where: "name = 'ActiveSession'",
+              limit: 1,
+            );
+            if (currentSeq.isEmpty) {
+              await db.insert('sqlite_sequence', {
+                'name': 'ActiveSession',
+                'seq': previousSeq,
+              });
+            } else if ((currentSeq.single['seq'] as int) < previousSeq) {
+              await db.update(
+                'sqlite_sequence',
+                {'seq': previousSeq},
+                where: "name = 'ActiveSession'",
+              );
+            }
+          }
+        }
+        await db.execute(turnPresetTable);
+        await _seedDefaultPresets(db);
+        final configs = await db.query('Config', orderBy: 'id DESC', limit: 1);
+        if (configs.isNotEmpty) {
+          final current = Config.fromMap(configs.single);
+          if (current.seconds >= 1 && current.seconds <= 86399) {
+            await db.insert(
+              'TurnPreset',
+              {'seconds': current.seconds, 'label': null},
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+          }
+          // Na versão anterior o teto era 4; atualize o antigo padrão para o
+          // fluxo real de 6 viradas mantendo customizações menores intactas.
+          if (current.turnArounds == 4) {
+            await db.update(
+              'Config',
+              {'turnArounds': Session.defaultTurns},
+              where: 'turnArounds = 4',
+            );
+          }
+        }
+      }
     },
     onOpen: (db) => db.execute(_clientIndex),
   );
+
+  static Future<void> _seedDefaultPresets(DatabaseExecutor db) async {
+    for (final seconds in TurnPreset.defaultSeconds) {
+      await db.insert(
+        'TurnPreset',
+        {'seconds': seconds, 'label': null},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+  }
 
   static const _clientIndex =
       'CREATE INDEX IF NOT EXISTS bronze_client ON Bronze(clientId)';
@@ -100,12 +188,20 @@ class DatabaseHelper {
       clientId INTEGER NOT NULL UNIQUE REFERENCES Client(id) ON DELETE RESTRICT,
       bed INTEGER NOT NULL UNIQUE CHECK (bed > 0),
       seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86399),
-      turns INTEGER NOT NULL CHECK (turns BETWEEN 1 AND 4),
+      turns INTEGER NOT NULL CHECK (turns BETWEEN 1 AND 6),
       turn INTEGER NOT NULL CHECK (turn BETWEEN 1 AND turns),
       price TEXT NOT NULL,
       startedAt TEXT NOT NULL,
       deadline INTEGER
     )
+  ''';
+
+  static const turnPresetTable = '''
+    CREATE TABLE IF NOT EXISTS TurnPreset (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      seconds INTEGER NOT NULL UNIQUE CHECK (seconds BETWEEN 1 AND 86399),
+      label TEXT NULL
+    );
   ''';
 
   static const _recount = '''
@@ -236,6 +332,45 @@ class DatabaseHelper {
     });
   }
 
+  Future<List<TurnPreset>> selectTurnPresets() async =>
+      (await (await database).query(
+        'TurnPreset',
+        orderBy: 'seconds DESC',
+      )).map(TurnPreset.fromMap).toList();
+
+  Future<int> saveTurnPreset(TurnPreset preset) async {
+    if (!preset.valid) throw ArgumentError('Tempo de virada inválido');
+    final db = await database;
+    return db.transaction((tx) async {
+      final existing = await tx.query(
+        'TurnPreset',
+        columns: ['id'],
+        where: 'seconds = ? AND id != ?',
+        whereArgs: [preset.seconds, preset.id],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        throw UniqueConstraintException('seconds');
+      }
+      final data = preset.toMap();
+      if (preset.id <= 0) return tx.insert('TurnPreset', data);
+      final count = await tx.update(
+        'TurnPreset',
+        data,
+        where: 'id = ?',
+        whereArgs: [preset.id],
+      );
+      if (count != 1) throw StateError('Opção de virada não encontrada');
+      return preset.id;
+    });
+  }
+
+  Future<int> deleteTurnPreset(int id) async => (await database).delete(
+    'TurnPreset',
+    where: 'id = ?',
+    whereArgs: [id],
+  );
+
   Future<int> deleteClient(Client client) async => (await database).delete(
     'Client',
     where: 'id = ?',
@@ -266,7 +401,9 @@ class DatabaseHelper {
     final copy = await openStore(path);
     try {
       final db = await database;
-      await db.transaction((source) => _copyData(source, copy));
+      await db.transaction(
+        (source) => _copyData(source, copy, copyPresets: true),
+      );
     } finally {
       await copy.close();
     }
@@ -280,26 +417,42 @@ class DatabaseHelper {
     );
     try {
       final check = await source.rawQuery('PRAGMA quick_check(1)');
-      if (!const {1, 2}.contains(await source.getVersion()) ||
+      final version = await source.getVersion();
+      if (!const {1, 2, 3}.contains(version) ||
           check.length != 1 ||
           check.single.values.single != 'ok') {
         throw const FormatException('Backup inválido');
       }
       final target = await database;
-      await _validateSchema(source, target);
-      await _copyData(source, target, importing: true);
+      await _validateSchema(source, target, version: version);
+      await _copyData(
+        source,
+        target,
+        importing: true,
+        copyPresets: version >= 3,
+      );
     } finally {
       await source.close();
     }
   }
 
-  // Mesmo uma tabela vazia precisa ter o esquema das versões 1 e 2.
-  static Future<void> _validateSchema(Database source, Database target) async {
-    const tables = ['Client', 'Bronze', 'Config'];
+  // Mesmo uma tabela vazia precisa ter o esquema esperado para sua versão.
+  static Future<void> _validateSchema(
+    Database source,
+    Database target, {
+    required int version,
+  }) async {
+    final tables = [
+      'Client',
+      'Bronze',
+      'Config',
+      if (version >= 3) 'TurnPreset',
+    ];
+    final placeholders = List.filled(tables.length, '?').join(', ');
     final entries = await source.query(
       'sqlite_master',
       columns: ['name'],
-      where: "type = 'table' AND name IN (?, ?, ?)",
+      where: "type = 'table' AND name IN ($placeholders)",
       whereArgs: tables,
     );
     if (entries.length != tables.length) {
@@ -326,11 +479,15 @@ class DatabaseHelper {
     DatabaseExecutor source,
     Database target, {
     bool importing = false,
+    required bool copyPresets,
   }) async {
     final configs = await source.query('Config', orderBy: 'id DESC', limit: 1);
     if (configs.isEmpty) throw const FormatException('Configuração ausente');
     final config = Config.fromMap(configs.single);
     if (!config.valid) throw const FormatException('Configuração inválida');
+    final presetRows = copyPresets
+        ? await source.query('TurnPreset', orderBy: 'seconds DESC')
+        : const <Map<String, Object?>>[];
     await target.transaction((tx) async {
       if ((await tx.query('ActiveSession', limit: 1)).isNotEmpty) {
         throw StateError('Há macas em uso');
@@ -338,7 +495,27 @@ class DatabaseHelper {
       await tx.delete('Bronze');
       await tx.delete('Client');
       await tx.delete('Config');
+      await tx.delete('TurnPreset');
       await tx.insert('Config', config.toMap());
+      if (copyPresets) {
+        final seenSeconds = <int>{};
+        for (final row in presetRows) {
+          final preset = TurnPreset.fromMap(row);
+          if (!preset.valid ||
+              (importing && preset.id <= 0) ||
+              !seenSeconds.add(preset.seconds)) {
+            throw const FormatException('Opção de virada inválida');
+          }
+          await tx.insert('TurnPreset', {'id': preset.id, ...preset.toMap()});
+        }
+      } else {
+        await _seedDefaultPresets(tx);
+        await tx.insert(
+          'TurnPreset',
+          {'seconds': config.seconds, 'label': null},
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
       final names = <String>{};
       for (final row in await source.query('Client')) {
         final client = Client.fromMap(row);

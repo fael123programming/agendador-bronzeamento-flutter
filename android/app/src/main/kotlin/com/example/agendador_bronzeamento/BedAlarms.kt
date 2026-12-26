@@ -12,6 +12,78 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object BedAlarmSync {
+    private const val PREFS = "bed_alarm_prefs"
+    private const val KEY_SYNC_VERSION = "sessions_sync_version"
+
+    @Synchronized
+    fun current(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_SYNC_VERSION, 0)
+
+    @Synchronized
+    fun bump(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val next = prefs.getInt(KEY_SYNC_VERSION, 0) + 1
+        prefs.edit().putInt(KEY_SYNC_VERSION, next).commit()
+        return next
+    }
+}
+
+object BedTurnFormatting {
+    private val steps = listOf(
+        "Maca • Lado direito",
+        "Maca • Lado esquerdo",
+        "Cadeira (sentada) • Lado direito",
+        "Cadeira (sentada) • Lado esquerdo",
+        "Maca (de bruços) • Lado direito",
+        "Maca (de bruços) • Lado esquerdo",
+    )
+
+    fun stepLabel(turn: Int): String? = steps.getOrNull(turn - 1)
+
+    fun formatAlert(
+        bed: Int,
+        turn: Int,
+        turns: Int,
+        clientName: String?,
+    ): Pair<String, String> {
+        val cleanName = clientName?.trim()?.takeIf { it.isNotEmpty() }
+        val isLast = turn == turns
+        val status = if (isLast) "Fim do bronze" else "Hora de virar"
+        val title = if (cleanName != null) {
+            "Maca $bed • $cleanName"
+        } else {
+            "Maca $bed • $status"
+        }
+        val next = if (isLast) null else stepLabel(turn + 1)
+        val body = when {
+            isLast -> if (cleanName != null) {
+                "Fim do bronze ($turn/$turns) — Todas as viradas concluídas."
+            } else {
+                "Virada $turn de $turns concluída."
+            }
+            next != null -> if (cleanName != null) {
+                "Hora de virar ($turn/$turns) — Próxima: $next"
+            } else {
+                "Virada $turn de $turns concluída — Próxima: $next"
+            }
+            else -> if (cleanName != null) {
+                "Hora de virar ($turn/$turns)."
+            } else {
+                "Virada $turn de $turns concluída."
+            }
+        }
+        return title to body
+    }
+
+    fun formatClock24h(millis: Long): String =
+        SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date(millis))
+}
 
 object BedAlarmSound {
     private const val PREFS = "bed_alarm_prefs"
@@ -45,6 +117,12 @@ object BedAlarmSound {
             null
         } ?: Settings.System.DEFAULT_ALARM_ALERT_URI
 
+    fun defaultCandidates(context: Context): List<Uri> = listOf(
+        defaultAlarmUri(context),
+        Settings.System.DEFAULT_ALARM_ALERT_URI,
+        Settings.System.DEFAULT_NOTIFICATION_URI,
+    ).distinct()
+
     fun candidates(context: Context): List<Uri> = listOfNotNull(
         savedUri(context),
         defaultAlarmUri(context),
@@ -52,24 +130,104 @@ object BedAlarmSound {
         Settings.System.DEFAULT_NOTIFICATION_URI,
     ).distinct()
 
-    fun describe(context: Context): Map<String, Any?> {
-        val saved = savedUri(context)
-        val uri = saved ?: defaultAlarmUri(context)
-        val title = try {
+    fun previewCandidates(
+        context: Context,
+        uriArg: String?,
+        useSaved: Boolean,
+    ): List<Uri> = when {
+        useSaved -> candidates(context)
+        !uriArg.isNullOrBlank() -> listOf(Uri.parse(uriArg))
+        else -> defaultCandidates(context)
+    }
+
+    fun titleFor(context: Context, uri: Uri): String? =
+        try {
             RingtoneManager.getRingtone(context, uri)
                 ?.getTitle(context)
-                ?.takeIf { it.isNotBlank() }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
         } catch (_: Exception) {
             null
         }
+
+    fun describe(context: Context): Map<String, Any?> {
+        val saved = savedUri(context)
+        val uri = saved ?: defaultAlarmUri(context)
         return mapOf(
             "custom" to (saved != null),
-            "title" to title,
+            "title" to titleFor(context, uri),
+            "uri" to saved?.toString(),
+        )
+    }
+
+    fun list(context: Context): Map<String, Any?> {
+        val saved = savedUri(context)?.toString()
+        val defaultTitle = titleFor(context, defaultAlarmUri(context))
+        val items = mutableListOf<Map<String, Any?>>()
+        val seen = linkedSetOf<String>()
+
+        fun collect(type: Int, category: String) {
+            try {
+                val manager = RingtoneManager(context).apply { setType(type) }
+                val cursor = manager.cursor ?: return
+                cursor.use {
+                    val count = it.count
+                    for (position in 0 until count) {
+                        if (!it.moveToPosition(position)) continue
+                        val uri = try {
+                            manager.getRingtoneUri(position)
+                        } catch (_: Exception) {
+                            null
+                        } ?: continue
+                        val key = uri.toString()
+                        if (key.isBlank() || !seen.add(key)) continue
+                        val title = it.getString(RingtoneManager.TITLE_COLUMN_INDEX)
+                            ?.trim()
+                            ?.takeIf { text -> text.isNotEmpty() }
+                            ?: titleFor(context, uri)
+                            ?: continue
+                        items.add(
+                            mapOf(
+                                "uri" to key,
+                                "title" to title,
+                                "category" to category,
+                            ),
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                Log.w("BedAlarms", "Falha ao listar toques ($category)", error)
+            }
+        }
+
+        collect(RingtoneManager.TYPE_ALARM, "alarm")
+        collect(RingtoneManager.TYPE_NOTIFICATION, "notification")
+
+        if (saved != null && seen.add(saved)) {
+            val savedTitle = titleFor(context, Uri.parse(saved)) ?: "Toque personalizado"
+            items.add(
+                mapOf(
+                    "uri" to saved,
+                    "title" to savedTitle,
+                    "category" to "alarm",
+                ),
+            )
+        }
+
+        items.sortWith(
+            compareBy<Map<String, Any?>> { if (it["category"] == "alarm") 0 else 1 }
+                .thenBy { (it["title"] as String).lowercase() },
+        )
+
+        return mapOf(
+            "selectedUri" to saved,
+            "defaultTitle" to defaultTitle,
+            "items" to items,
         )
     }
 }
 
-// Apenas os campos do alerta. Dados da cliente e o histórico ficam no SQLite.
+// Campos do alerta exibidos na tela bloqueada. O histórico completo fica no SQLite.
 class BedAlarm(val data: JSONObject) {
     val id = data.get("id") as Int
     val at = data.get("at").toString().toLong()
@@ -87,19 +245,28 @@ class BedAlarm(val data: JSONObject) {
         val session = parts[1].toInt()
         val turn = parts[2].toInt()
         val deadline = parts[3].toLong()
-        require(session > 0 && turn in 1..4 && id.toLong() == session * 4L + turn)
+        require(
+            session > 0 &&
+                turn in 1..MAX_TURNS &&
+                id.toLong() == session * MAX_TURNS.toLong() + turn,
+        )
         require(deadline > 0 && at == (deadline - 1) / 1000 + 1)
-        require(action == "finish" || (action == "next" && turn < 4))
+        require(action == "finish" || (action == "next" && turn < MAX_TURNS))
         require(title.isNotBlank() && body.isNotBlank() && label.isNotBlank())
     }
 
     companion object {
+        const val MAX_TURNS = 6
+        const val ACTION_CONFIRM_ALARM = "com.example.agendador_bronzeamento.CONFIRM_ALARM"
+        const val EXTRA_ALARM_ID = "alarmId"
+        const val EXTRA_PAYLOAD = "payload"
+        const val EXTRA_ACTION = "actionId"
+
         fun from(map: Map<*, *>) = BedAlarm(JSONObject(map))
     }
 
     // O plugin flutter_local_notifications entrega estes intents ao mesmo
-    // callback em primeiro plano ou na abertura a frio. Só o controlador
-    // confirma a virada e cancela o alerta depois de persistir a mudança.
+    // callback em primeiro plano ou na abertura a frio.
     fun open(context: Context, confirm: Boolean = false): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -111,21 +278,86 @@ class BedAlarm(val data: JSONObject) {
         return PendingIntent.getActivity(context, id, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+
+    // Avança a virada ou salva o bronze direto pela barra de notificações,
+    // sem exigir desbloqueio de tela nem abrir a Activity principal.
+    fun confirmInBackground(context: Context): PendingIntent {
+        val intent = Intent(context, BedAlarmActionReceiver::class.java).apply {
+            action = ACTION_CONFIRM_ALARM
+            putExtra(EXTRA_ALARM_ID, id)
+            putExtra(EXTRA_PAYLOAD, payload)
+            putExtra(EXTRA_ACTION, this@BedAlarm.action)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            id,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
 }
 
 class BedAlarms(private val context: Context) {
     private val manager = context.getSystemService(AlarmManager::class.java)
     private val store = context.getSharedPreferences("bed_alarms", Context.MODE_PRIVATE)
 
-    fun all(): List<BedAlarm> = store.all.mapNotNull { (key, value) ->
-        try {
-            val alarm = BedAlarm(JSONObject(value as String))
-            require(key == alarm.id.toString())
-            alarm
+    private fun migrateLegacyV2Alarm(key: String, raw: String): BedAlarm? {
+        return try {
+            val data = JSONObject(raw)
+            val legacyId = data.get("id") as Int
+            val payload = data.get("payload") as String
+            val parts = payload.split('/')
+            if (parts.size != 4 || parts[0] != "maca" || key != legacyId.toString()) {
+                return null
+            }
+            val session = parts[1].toInt()
+            val turn = parts[2].toInt()
+            if (session <= 0 || turn !in 1..4 || legacyId.toLong() != session * 4L + turn) {
+                return null
+            }
+            val newId = session * BedAlarm.MAX_TURNS + turn
+            val migratedJson = JSONObject(raw).put("id", newId)
+            val migrated = BedAlarm(migratedJson)
+            val editor = store.edit().remove(key)
+            val newKey = newId.toString()
+            if (!store.contains(newKey)) {
+                editor.putString(newKey, migrated.data.toString())
+            }
+            if (editor.commit()) {
+                manager.cancel(operation(legacyId))
+                context.getSystemService(NotificationManager::class.java).cancel(legacyId)
+                Log.i("BedAlarms", "Alarme legado migrado ($legacyId -> $newId)")
+            }
+            if (store.getString(newKey, null) == migrated.data.toString()) migrated else null
         } catch (_: Exception) {
-            Log.w("BedAlarms", "Registro de alarme inválido")
             null
         }
+    }
+
+    fun all(): List<BedAlarm> {
+        val snapshot = store.all.toMap()
+        val result = linkedMapOf<Int, BedAlarm>()
+        for ((key, value) in snapshot) {
+            val raw = value as? String
+            if (raw == null) {
+                Log.w("BedAlarms", "Registro de alarme inválido")
+                continue
+            }
+            val parsed = try {
+                val alarm = BedAlarm(JSONObject(raw))
+                require(key == alarm.id.toString())
+                alarm
+            } catch (_: Exception) {
+                migrateLegacyV2Alarm(key, raw) ?: run {
+                    Log.w("BedAlarms", "Registro de alarme inválido")
+                    null
+                }
+            }
+            if (parsed != null) {
+                result.putIfAbsent(parsed.id, parsed)
+            }
+        }
+        return result.values.toList()
     }
 
     fun pending(includeRinging: Boolean): Map<Int, String> {
@@ -161,6 +393,7 @@ class BedAlarms(private val context: Context) {
 
     fun schedule(alarm: BedAlarm) {
         update(alarm.id, alarm.data.toString()) { arm(alarm) }
+        BedAlarmService.current?.refreshOnMain()
     }
 
     fun arm(alarm: BedAlarm) {
@@ -170,8 +403,14 @@ class BedAlarms(private val context: Context) {
 
     fun cancel(id: Int) {
         update(id, null) { manager.cancel(operation(id)) }
-        BedAlarmService.current?.refresh()
-        context.getSystemService(NotificationManager::class.java).cancel(id)
+        val service = BedAlarmService.current
+        if (service != null) {
+            service.refreshOnMain {
+                context.getSystemService(NotificationManager::class.java).cancel(id)
+            }
+        } else {
+            context.getSystemService(NotificationManager::class.java).cancel(id)
+        }
     }
 }
 

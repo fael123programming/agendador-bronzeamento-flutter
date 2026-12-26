@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/app_updater.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/about/about.dart';
+import 'package:agendador_bronzeamento/views/settings/screens/alarm_sound/alarm_sound.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/database/database.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/default_values/default_values.dart';
+import 'package:agendador_bronzeamento/views/settings/screens/turn_presets/turn_presets.dart';
 import 'package:agendador_bronzeamento/views/update_sheet.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -23,7 +26,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
   AlarmSound sound = const AlarmSound(custom: false);
   bool previewing = false;
   bool togglingPreview = false;
-  bool picking = false;
+  bool openingPicker = false;
   Worker? _tabWorker;
 
   bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
@@ -33,9 +36,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
     super.initState();
     if (!_isAndroid) return;
     WidgetsBinding.instance.addObserver(this);
-    NotificationService.setPreviewEndedHandler(() {
-      if (mounted && previewing) setState(() => previewing = false);
-    });
+    NotificationService.addPreviewEndedListener(_handlePreviewEnded);
     if (Get.isRegistered<HomeController>()) {
       final home = Get.find<HomeController>();
       _tabWorker = ever<int>(home.index, (tab) {
@@ -55,10 +56,14 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
     _tabWorker?.dispose();
     if (_isAndroid) {
       WidgetsBinding.instance.removeObserver(this);
-      NotificationService.setPreviewEndedHandler(null);
+      NotificationService.removePreviewEndedListener(_handlePreviewEnded);
       if (previewing) unawaited(NotificationService.stopAlarmPreview());
     }
     super.dispose();
+  }
+
+  void _handlePreviewEnded() {
+    if (mounted && previewing) setState(() => previewing = false);
   }
 
   @override
@@ -75,30 +80,32 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _pickSound() async {
-    if (picking) return;
+  Future<void> _openAlarmSoundPicker() async {
+    if (openingPicker) return;
     setState(() {
-      picking = true;
+      openingPicker = true;
       previewing = false;
     });
+    await NotificationService.stopAlarmPreview();
+    if (!mounted) return;
     try {
-      final chosen = await NotificationService.pickAlarmSound();
+      final chosen = await openPage<AlarmSound>(
+        context,
+        const AlarmSoundPage(),
+      );
       if (!mounted) return;
       if (chosen != null) {
         setState(() => sound = chosen);
-        message(context, 'Toque do alarme atualizado.');
-      }
-    } catch (_) {
-      if (mounted) {
-        message(context, 'Não foi possível abrir os toques de alarme.');
+      } else {
+        unawaited(_loadSound());
       }
     } finally {
-      if (mounted) setState(() => picking = false);
+      if (mounted) setState(() => openingPicker = false);
     }
   }
 
   Future<void> _togglePreview() async {
-    if (togglingPreview || picking) return;
+    if (togglingPreview || openingPicker) return;
     if (previewing) {
       setState(() => previewing = false);
       await NotificationService.stopAlarmPreview();
@@ -110,7 +117,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
       final onSettings =
           !Get.isRegistered<HomeController>() ||
           Get.find<HomeController>().index.value == 4;
-      if (!mounted || picking || !onSettings) {
+      if (!mounted || openingPicker || !onSettings) {
         if (started) unawaited(NotificationService.stopAlarmPreview());
         return;
       }
@@ -168,18 +175,31 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                 () => openPage(context, const DefaultValues()),
               );
             }),
+            if (Get.isRegistered<TurnPresetController>())
+              Obx(() {
+                final presets = Get.find<TurnPresetController>().presets;
+                final detail = presets.isEmpty
+                    ? 'Nenhuma opção cadastrada'
+                    : '${presets.take(4).map((p) => p.formattedDuration).join(', ')}${presets.length > 4 ? '…' : ''}';
+                return option(
+                  Icons.timer_outlined,
+                  'Opções de virada',
+                  detail,
+                  () => openPage(context, const TurnPresetsPage()),
+                );
+              }),
             if (isAndroid)
               option(
                 Icons.alarm_outlined,
                 'Toque do alarme',
                 sound.label,
-                _pickSound,
+                _openAlarmSoundPicker,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
                       tooltip: previewing ? 'Parar prévia' : 'Testar toque',
-                      onPressed: picking ? null : _togglePreview,
+                      onPressed: openingPicker ? null : _togglePreview,
                       icon: Icon(
                         previewing
                             ? Icons.stop_rounded

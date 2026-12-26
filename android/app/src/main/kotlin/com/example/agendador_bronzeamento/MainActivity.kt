@@ -1,23 +1,17 @@
 package com.example.agendador_bronzeamento
 
-import android.app.Activity
-import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val REQUEST_PICK_ALARM_SOUND = 4101
-        private const val PREVIEW_DURATION_MS = 4000L
+        private const val PREVIEW_DURATION_MS = 5000L
         private var active: MainActivity? = null
 
         fun stopActivePreview() {
@@ -28,11 +22,20 @@ class MainActivity : FlutterActivity() {
                 activity.mainHandler.post { activity.stopPreview(notifyFlutter = true) }
             }
         }
+
+        fun notifySessionsChanged(version: Int) {
+            val activity = active ?: return
+            activity.mainHandler.post {
+                try {
+                    activity.alarmsChannel?.invokeMethod("sessionsChanged", version)
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     private var alarmsChannel: MethodChannel? = null
     private var updaterChannel: MethodChannel? = null
-    private var pendingSoundPick: MethodChannel.Result? = null
     private var previewPlayer: MediaPlayer? = null
     private var previewActive = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -58,9 +61,47 @@ class MainActivity : FlutterActivity() {
                     "pending" -> result.success(alarms.pending(call.arguments == true))
                     "ringing" -> result.success(BedAlarmService.current?.ringing.orEmpty())
                     "playing" -> result.success(BedAlarmService.current?.isPlaying == true)
+                    "syncVersion" -> result.success(BedAlarmSync.current(applicationContext))
                     "alarmSound" -> result.success(BedAlarmSound.describe(applicationContext))
-                    "pickAlarmSound" -> pickAlarmSound(result)
-                    "previewAlarmSound" -> result.success(startPreview())
+                    "listAlarmSounds" -> {
+                        Thread {
+                            try {
+                                val data = BedAlarmSound.list(applicationContext)
+                                mainHandler.post {
+                                    try {
+                                        result.success(data)
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                mainHandler.post {
+                                    try {
+                                        result.error("alarm_sound", error.message, null)
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }
+                        }.start()
+                    }
+                    "setAlarmSound" -> {
+                        stopPreview(notifyFlutter = true)
+                        val rawUri = (call.arguments as? String)?.trim()?.takeIf { it.isNotEmpty() }
+                        val parsed = rawUri?.let(Uri::parse)
+                        BedAlarmSound.save(applicationContext, parsed)
+                        BedAlarmService.current?.reloadSound()
+                        result.success(BedAlarmSound.describe(applicationContext))
+                    }
+                    "previewAlarmSound" -> {
+                        val candidates = when (val args = call.arguments) {
+                            is Map<*, *> -> BedAlarmSound.previewCandidates(
+                                applicationContext,
+                                uriArg = args["uri"] as? String,
+                                useSaved = false,
+                            )
+                            else -> BedAlarmSound.candidates(applicationContext)
+                        }
+                        result.success(startPreview(candidates))
+                    }
                     "stopAlarmPreview" -> {
                         stopPreview(notifyFlutter = false)
                         result.success(null)
@@ -128,71 +169,6 @@ class MainActivity : FlutterActivity() {
         updaterChannel?.setMethodCallHandler(null)
         updaterChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
-    }
-
-    private fun pickAlarmSound(result: MethodChannel.Result) {
-        stopPreview(notifyFlutter = true)
-        try {
-            pendingSoundPick?.success(null)
-        } catch (_: Exception) {
-        }
-        pendingSoundPick = result
-        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Toque do alarme")
-            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-            putExtra(
-                RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI,
-                Settings.System.DEFAULT_ALARM_ALERT_URI,
-            )
-            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-            putExtra(
-                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
-                BedAlarmSound.savedUri(applicationContext)
-                    ?: Settings.System.DEFAULT_ALARM_ALERT_URI,
-            )
-        }
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, REQUEST_PICK_ALARM_SOUND)
-        } catch (error: Exception) {
-            pendingSoundPick = null
-            result.error("alarm_sound", error.message, null)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_PICK_ALARM_SOUND) return
-        val pending = pendingSoundPick ?: return
-        pendingSoundPick = null
-        if (resultCode != Activity.RESULT_OK || data == null) {
-            pending.success(null)
-            return
-        }
-        val picked = if (Build.VERSION.SDK_INT >= 33) {
-            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-        } else {
-            data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-        }
-        if (picked != null && (data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
-            try {
-                contentResolver.takePersistableUriPermission(
-                    picked,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            } catch (_: SecurityException) {
-                // URIs do sistema/MediaStore não usam permissão persistível.
-            }
-        }
-        try {
-            BedAlarmSound.save(applicationContext, picked)
-            BedAlarmService.current?.reloadSound()
-            pending.success(BedAlarmSound.describe(applicationContext))
-        } catch (error: Exception) {
-            pending.error("alarm_sound", error.message, null)
-        }
     }
 
     private fun startPreview(
@@ -288,11 +264,6 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         if (active === this) active = null
         stopPreview(notifyFlutter = false)
-        try {
-            pendingSoundPick?.success(null)
-        } catch (_: Exception) {
-        }
-        pendingSoundPick = null
         alarmsChannel = null
         updaterChannel = null
         super.onDestroy()

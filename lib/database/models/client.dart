@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:get/get.dart';
 
 class Client {
@@ -116,6 +118,7 @@ class ClientController extends GetxController {
   Future<void> save(Client client) async {
     client.id = await DatabaseHelper().saveClient(client);
     final old = findById(client.id);
+    final renamed = old != null && old.name != client.name;
     if (old == null) {
       clients.add(client);
     } else {
@@ -123,6 +126,12 @@ class ClientController extends GetxController {
       clients[clients.indexOf(old)] = client;
     }
     sort();
+    if (renamed && Get.isRegistered<TimerController>()) {
+      final timers = Get.find<TimerController>();
+      if (timers.busy(client.id)) {
+        unawaited(timers.reconcile(rearm: true));
+      }
+    }
   }
 
   Future<void> delete(Client client) async {

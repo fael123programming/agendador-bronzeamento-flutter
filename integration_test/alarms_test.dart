@@ -136,14 +136,18 @@ void main() {
       final first = stub(1, 24);
       final second = stub(2, 29);
       final canceled = stub(3, 22);
-      final items = [first, second, canceled];
+      final items = [
+        (first, 'Ana Clara'),
+        (second, 'Beatriz'),
+        (canceled, 'Camila'),
+      ];
       addTearDown(() async {
-        for (final s in items) {
+        for (final (s, _) in items) {
           await alerts.cancel(s.alarmId);
         }
       });
-      for (final s in items) {
-        await alerts.schedule(s);
+      for (final (s, name) in items) {
+        await alerts.schedule(s, clientName: name);
       }
       // A tentativa de substituir um alarme por uma ação de outra virada
       // não deve criar uma pendência impossível de confirmar.
@@ -170,10 +174,13 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 58));
       final active = await FlutterLocalNotificationsPlugin()
           .getActiveNotifications();
-      final messages = {for (final item in active) item.id: item.title};
-      expect(messages[first.alarmId], contains('Fim do bronze'));
-      expect(messages[second.alarmId], contains('Hora de virar'));
-      expect(messages, isNot(contains(canceled.alarmId)));
+      final titles = {for (final item in active) item.id: item.title};
+      final bodies = {for (final item in active) item.id: item.body};
+      expect(titles[first.alarmId], contains('Ana Clara'));
+      expect(titles[second.alarmId], contains('Beatriz'));
+      expect(bodies[first.alarmId], contains('Fim do bronze'));
+      expect(bodies[second.alarmId], contains('Hora de virar'));
+      expect(titles, isNot(contains(canceled.alarmId)));
       expect(await alerts.pending(), isNot(contains(first.alarmId)));
       expect(await playing(), isTrue);
       expect(await alerts.ringing(), {first.alarmId, second.alarmId});

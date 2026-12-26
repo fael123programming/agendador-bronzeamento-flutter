@@ -9,9 +9,10 @@ class AlertProblem implements Exception {
 }
 
 class AlarmSound {
-  const AlarmSound({required this.custom, this.title});
+  const AlarmSound({required this.custom, this.title, this.uri});
   final bool custom;
   final String? title;
+  final String? uri;
 
   String get label {
     final name = title?.trim();
@@ -26,12 +27,68 @@ class AlarmSound {
   static AlarmSound fromMap(Map<Object?, Object?> map) => AlarmSound(
     custom: map['custom'] == true,
     title: map['title'] as String?,
+    uri: map['uri'] as String?,
   );
+}
+
+class AlarmSoundOption {
+  const AlarmSoundOption({
+    required this.uri,
+    required this.title,
+    required this.category,
+  });
+
+  final String uri;
+  final String title;
+  final String category;
+
+  static AlarmSoundOption? fromMap(Map<Object?, Object?> map) {
+    final uri = (map['uri'] as String?)?.trim();
+    final title = (map['title'] as String?)?.trim();
+    if (uri == null || uri.isEmpty || title == null || title.isEmpty) {
+      return null;
+    }
+    final category = (map['category'] as String?) == 'notification'
+        ? 'notification'
+        : 'alarm';
+    return AlarmSoundOption(uri: uri, title: title, category: category);
+  }
+}
+
+class AlarmSoundCatalog {
+  const AlarmSoundCatalog({
+    this.selectedUri,
+    this.defaultTitle,
+    required this.items,
+  });
+
+  final String? selectedUri;
+  final String? defaultTitle;
+  final List<AlarmSoundOption> items;
+
+  static AlarmSoundCatalog fromMap(Map<Object?, Object?> map) {
+    final rawItems = map['items'] as List<Object?>? ?? const [];
+    final items = <AlarmSoundOption>[];
+    for (final entry in rawItems) {
+      if (entry is Map<Object?, Object?>) {
+        final option = AlarmSoundOption.fromMap(entry);
+        if (option != null) items.add(option);
+      }
+    }
+    final selected = (map['selectedUri'] as String?)?.trim();
+    final defaultTitle = (map['defaultTitle'] as String?)?.trim();
+    return AlarmSoundCatalog(
+      selectedUri: (selected == null || selected.isEmpty) ? null : selected,
+      defaultTitle:
+          (defaultTitle == null || defaultTitle.isEmpty) ? null : defaultTitle,
+      items: items,
+    );
+  }
 }
 
 abstract interface class Alerts {
   Future<void> check({required bool request});
-  Future<void> schedule(Session session);
+  Future<void> schedule(Session session, {String? clientName});
   Future<void> cancel(int id);
   Future<Map<int, String?>> pending();
 }
@@ -54,6 +111,9 @@ class NotificationService implements RepeatingAlerts {
     importance: Importance.max,
     audioAttributesUsage: AudioAttributesUsage.alarm,
   );
+  static final _previewEndedListeners = <void Function()>{};
+  static final _sessionsChangedListeners = <void Function(int)>{};
+
   final _plugin = FlutterLocalNotificationsPlugin();
   final _legacyIds = <int>{};
   bool _initialized = false;
@@ -164,11 +224,39 @@ class NotificationService implements RepeatingAlerts {
     }
   }
 
+  static ({String title, String body}) formatAlert(
+    Session session, {
+    String? clientName,
+  }) {
+    final cleanName = clientName?.trim();
+    final hasName = cleanName != null && cleanName.isNotEmpty;
+    final status = session.last ? 'Fim do bronze' : 'Hora de virar';
+    final title = hasName
+        ? 'Maca ${session.bed} • $cleanName'
+        : 'Maca ${session.bed} • $status';
+    final next = session.nextStep;
+    final String body;
+    if (session.last) {
+      body = hasName
+          ? 'Fim do bronze (${session.turn}/${session.turns}) — Todas as viradas concluídas.'
+          : 'Virada ${session.turn} de ${session.turns} concluída.';
+    } else if (next != null) {
+      body = hasName
+          ? 'Hora de virar (${session.turn}/${session.turns}) — Próxima: ${next.label}'
+          : 'Virada ${session.turn} de ${session.turns} concluída — Próxima: ${next.label}';
+    } else {
+      body = hasName
+          ? 'Hora de virar (${session.turn}/${session.turns}).'
+          : 'Virada ${session.turn} de ${session.turns} concluída.';
+    }
+    return (title: title, body: body);
+  }
+
   @override
-  Future<void> schedule(Session session) async {
-    final title =
-        'Maca ${session.bed} • ${session.last ? "Fim do bronze" : "Hora de virar"}';
-    final body = 'Virada ${session.turn} de ${session.turns} concluída.';
+  Future<void> schedule(Session session, {String? clientName}) async {
+    final content = formatAlert(session, clientName: clientName);
+    final title = content.title;
+    final body = content.body;
     final end = session.deadline!.toUtc();
     if (_android != null) {
       await _alarms.invokeMethod<void>('schedule', {
@@ -278,16 +366,37 @@ class NotificationService implements RepeatingAlerts {
     }
   }
 
-  static Future<AlarmSound?> pickAlarmSound() async {
-    final raw = await _alarms.invokeMapMethod<Object?, Object?>(
-      'pickAlarmSound',
-    );
-    return raw == null ? null : AlarmSound.fromMap(raw);
+  static Future<AlarmSoundCatalog> listAlarmSounds() async {
+    try {
+      final raw = await _alarms.invokeMapMethod<Object?, Object?>(
+        'listAlarmSounds',
+      );
+      return raw == null
+          ? const AlarmSoundCatalog(items: [])
+          : AlarmSoundCatalog.fromMap(raw);
+    } on MissingPluginException {
+      return const AlarmSoundCatalog(items: []);
+    }
   }
 
-  static Future<bool> previewAlarmSound() async {
+  static Future<AlarmSound> setAlarmSound(String? uri) async {
+    final raw = await _alarms.invokeMapMethod<Object?, Object?>(
+      'setAlarmSound',
+      uri,
+    );
+    return raw == null
+        ? const AlarmSound(custom: false)
+        : AlarmSound.fromMap(raw);
+  }
+
+  static Future<bool> previewAlarmSound({
+    String? uri,
+    bool useSaved = true,
+  }) async {
     try {
-      return await _alarms.invokeMethod<bool>('previewAlarmSound') == true;
+      final args = useSaved ? null : {'uri': uri};
+      return await _alarms.invokeMethod<bool>('previewAlarmSound', args) ==
+          true;
     } on MissingPluginException {
       return false;
     }
@@ -301,14 +410,54 @@ class NotificationService implements RepeatingAlerts {
     }
   }
 
-  static void setPreviewEndedHandler(void Function()? onEnded) {
-    _alarms.setMethodCallHandler(
-      onEnded == null
-          ? null
-          : (call) async {
-              if (call.method == 'previewEnded') onEnded();
-            },
-    );
+  static Future<int> nativeSyncVersion() async {
+    try {
+      return await _alarms.invokeMethod<int>('syncVersion') ?? 0;
+    } on MissingPluginException {
+      return 0;
+    }
+  }
+
+  static Future<void> _handleAlarmsCallback(MethodCall call) async {
+    if (call.method == 'previewEnded') {
+      for (final listener in List<void Function()>.of(_previewEndedListeners)) {
+        listener();
+      }
+    } else if (call.method == 'sessionsChanged') {
+      final version = call.arguments as int? ?? 0;
+      for (final listener in List<void Function(int)>.of(
+        _sessionsChangedListeners,
+      )) {
+        listener(version);
+      }
+    }
+  }
+
+  static void _syncAlarmsCallback() {
+    final active =
+        _previewEndedListeners.isNotEmpty ||
+        _sessionsChangedListeners.isNotEmpty;
+    _alarms.setMethodCallHandler(active ? _handleAlarmsCallback : null);
+  }
+
+  static void addPreviewEndedListener(void Function() listener) {
+    _previewEndedListeners.add(listener);
+    _syncAlarmsCallback();
+  }
+
+  static void removePreviewEndedListener(void Function() listener) {
+    _previewEndedListeners.remove(listener);
+    _syncAlarmsCallback();
+  }
+
+  static void addSessionsChangedListener(void Function(int) listener) {
+    _sessionsChangedListeners.add(listener);
+    _syncAlarmsCallback();
+  }
+
+  static void removeSessionsChangedListener(void Function(int) listener) {
+    _sessionsChangedListeners.remove(listener);
+    _syncAlarmsCallback();
   }
 
   @override

@@ -26,6 +26,9 @@
                 android:resource="@xml/update_file_paths" />
         </provider>
         <receiver
+            android:name=".BedAlarmActionReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".RestoreBedAlarms"
             android:exported="false">
             <intent-filter>

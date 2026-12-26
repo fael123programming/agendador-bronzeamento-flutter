@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
@@ -20,6 +21,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
 
   Timer? _tick;
   bool _visible = true;
+  int _lastSyncVersion = 0;
   late Future<void> _tail = Future.value();
 
   // Toques no cartão, respostas de notificação e retomadas podem coincidir.
@@ -31,26 +33,61 @@ class TimerController extends GetxController with WidgetsBindingObserver {
 
   bool busy(int id) => sessions.any((s) => s.clientId == id);
 
+  String? _clientName(int clientId) => Get.isRegistered<ClientController>()
+      ? Get.find<ClientController>().findById(clientId)?.name.trim()
+      : null;
+
   @override
   void onInit() {
     super.onInit();
     WidgetsBinding.instance.addObserver(this);
+    if (alerts is NotificationService) {
+      NotificationService.addSessionsChangedListener(_onNativeSessionsChanged);
+    }
   }
 
   @override
   void onClose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (alerts is NotificationService) {
+      NotificationService.removeSessionsChangedListener(
+        _onNativeSessionsChanged,
+      );
+    }
     _tick?.cancel();
     super.onClose();
+  }
+
+  void _onNativeSessionsChanged(int version) {
+    if (version > _lastSyncVersion) _lastSyncVersion = version;
+    unawaited(syncFromNative());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
     _refresh();
-    // A remoção do último aviso pode falhar mesmo depois de salvar o bronze.
-    if (_visible && (sessions.isNotEmpty || warning.value != null)) {
+    if (!_visible) return;
+    if (alerts is NotificationService) {
+      unawaited(_resumeNative());
+    } else if (sessions.isNotEmpty || warning.value != null) {
+      // A remoção do último aviso pode falhar mesmo depois de salvar o bronze.
       unawaited(reconcile());
+    }
+  }
+
+  Future<void> _resumeNative() async {
+    var version = _lastSyncVersion;
+    try {
+      version = await NotificationService.nativeSyncVersion();
+    } catch (_) {
+      // Se a consulta falhar, siga com a reconciliação padrão.
+    }
+    if (version > _lastSyncVersion) {
+      _lastSyncVersion = version;
+      await syncFromNative();
+    } else if (sessions.isNotEmpty || warning.value != null) {
+      await reconcile();
     }
   }
 
@@ -74,9 +111,26 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   }
 
   Future<void> restore() => _serialize(() async {
+    if (alerts is NotificationService) {
+      try {
+        _lastSyncVersion = await NotificationService.nativeSyncVersion();
+      } catch (_) {}
+    }
     sessions.assignAll(await _db.sessions());
     _refresh();
     await _reconcile(rearm: true);
+  });
+
+  /// Recarrega macas e histórico após confirmação executada em segundo plano
+  /// pela barra de notificações com a tela bloqueada.
+  Future<void> syncFromNative() => _serialize(() async {
+    if (Get.isRegistered<ClientController>()) {
+      await Get.find<ClientController>().fetch();
+    }
+    await history.fetch();
+    sessions.assignAll(await _db.sessions());
+    _refresh();
+    await _reconcile();
   });
 
   Future<void> reconcile({bool rearm = false, bool request = false}) =>
@@ -144,7 +198,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
             continue;
           }
           try {
-            await alerts.schedule(s);
+            await alerts.schedule(s, clientName: _clientName(s.clientId));
           } catch (error) {
             failure ??= error;
           }
@@ -166,7 +220,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     try {
       final saved = await _db.arm(session, (s) async {
         scheduled = s;
-        await alerts.schedule(s);
+        await alerts.schedule(s, clientName: _clientName(s.clientId));
       });
       return saved;
     } catch (_) {
@@ -227,7 +281,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
             (s.deadline != null &&
                 (await _ringing())?.contains(s.alarmId) == false)) {
           await alerts.check(request: false);
-          await alerts.schedule(s);
+          await alerts.schedule(s, clientName: _clientName(s.clientId));
         }
       } catch (error) {
         warning.value = describe(error);
