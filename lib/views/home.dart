@@ -1,4 +1,5 @@
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/utils/app_updater.dart';
 import 'package:agendador_bronzeamento/views/beds/beds.dart';
 import 'package:agendador_bronzeamento/views/bronzes/bronzes.dart';
 import 'package:agendador_bronzeamento/views/clients/clients.dart';
@@ -26,18 +27,30 @@ class Home extends StatelessWidget {
     final home = Get.find<HomeController>();
     final timers = Get.find<TimerController>();
     final wide = MediaQuery.sizeOf(context).width >= 760;
-    Widget icon(IconData data, int index) => index != 0
-        ? Icon(data)
-        : Obx(() {
-            final count = timers.sessions
-                .where((s) => s.remaining(timers.now.value) == 0)
-                .length;
-            return Badge.count(
-              count: count,
-              isLabelVisible: count > 0,
-              child: Icon(data),
-            );
-          });
+    Widget icon(IconData data, int index) {
+      if (index == 0) {
+        return Obx(() {
+          final count = timers.sessions
+              .where((s) => s.remaining(timers.now.value) == 0)
+              .length;
+          return Badge.count(
+            count: count,
+            isLabelVisible: count > 0,
+            child: Icon(data),
+          );
+        });
+      }
+      if (index == 4 && Get.isRegistered<UpdateController>()) {
+        final updater = Get.find<UpdateController>();
+        return Obx(
+          () => Badge(
+            isLabelVisible: updater.available.value != null,
+            child: Icon(data),
+          ),
+        );
+      }
+      return Icon(data);
+    }
     void select(int value) => home.index.value = value;
     return Obx(() {
       final current = home.index.value;

@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/utils/app_updater.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/about/about.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/database/database.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/default_values/default_values.dart';
+import 'package:agendador_bronzeamento/views/update_sheet.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -209,6 +211,60 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
               'Importar, exportar e limpar histórico',
               () => openPage(context, const Database()),
             ),
+            if (isAndroid && Get.isRegistered<UpdateController>())
+              Obx(() {
+                final updater = Get.find<UpdateController>();
+                final release = updater.available.value;
+                final current = updater.installed.value;
+                final checking = updater.checking.value;
+                final detail = checking
+                    ? 'Verificando no GitHub…'
+                    : release != null
+                    ? 'Nova versão ${release.version} disponível'
+                    : current != null && current.version.isNotEmpty
+                    ? 'Versão ${current.version}  •  Verificar no GitHub'
+                    : 'Verificar se há nova versão no GitHub';
+                return option(
+                  Icons.system_update_outlined,
+                  'Atualizações do app',
+                  detail,
+                  () async {
+                    if (checking) return;
+                    final result = await updater.check();
+                    if (!context.mounted) return;
+                    switch (result) {
+                      case UpdateCheckResult.available:
+                        await showUpdateDialog(context);
+                      case UpdateCheckResult.upToDate:
+                        message(context, 'Você já está na versão mais recente.');
+                      case UpdateCheckResult.nonePublished:
+                        message(
+                          context,
+                          'Nenhuma atualização publicada ainda.',
+                        );
+                      case UpdateCheckResult.failed:
+                        message(
+                          context,
+                          'Não foi possível verificar atualizações. Confira a internet.',
+                        );
+                      case UpdateCheckResult.unsupported:
+                        message(
+                          context,
+                          'Atualização direta disponível apenas no Android.',
+                        );
+                    }
+                  },
+                  trailing: checking
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : release != null
+                      ? const Badge(child: Icon(Icons.chevron_right))
+                      : null,
+                );
+              }),
             option(
               Icons.info_outline_rounded,
               'Sobre',

@@ -16,6 +16,8 @@ class Welcome extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Center(child: BrandLogo(size: 132, radius: 28)),
+                const SizedBox(height: 24),
                 const SunPanel(
                   label: 'BOAS-VINDAS',
                   title: 'Fabi Bronze',

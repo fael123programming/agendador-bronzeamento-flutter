@@ -1,0 +1,185 @@
+name: Publicar Release Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pubspec.yaml'
+      - 'lib/**'
+      - 'assets/**'
+      - 'android/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build e publicação do APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ler versão de pubspec.yaml e verificar se já foi publicada
+        id: meta
+        shell: bash
+        run: |
+          raw=$(grep -E '^version:[[:space:]]*' pubspec.yaml | head -n1 | sed -E 's/^version:[[:space:]]*([^[:space:]#]+).*/\1/')
+          version="${raw%%+*}"
+          build="${raw##*+}"
+          if [ -z "$version" ] || [ -z "$build" ] || [ "$version" = "$build" ]; then
+            echo "Formato de versão inválido em pubspec.yaml: '$raw' (esperado X.Y.Z+N)." >&2
+            exit 1
+          fi
+          tag="v${version}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git ls-remote --tags origin "refs/tags/${tag}" | grep -Fq "refs/tags/${tag}"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release ${tag} já existe no repositório. Nenhuma publicação necessária."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Nova versão detectada: ${version} (build ${build}) -> tag ${tag}"
+          fi
+
+      - name: Verificar secrets de assinatura de release
+        if: steps.meta.outputs.exists == 'false'
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Configure os secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS e ANDROID_KEY_PASSWORD para assinar o APK de release com chave fixa (necessário para atualizar sem apagar os dados)."
+            exit 1
+          fi
+
+      - name: Configurar Java 17
+        if: steps.meta.outputs.exists == 'false'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Flutter
+        if: steps.meta.outputs.exists == 'false'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Instalar dependências, analisar e rodar testes
+        if: steps.meta.outputs.exists == 'false'
+        shell: bash
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Decodificar keystore e compilar APKs otimizados
+        if: steps.meta.outputs.exists == 'false'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/release.jks"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+
+      - name: Preparar artefatos e gerar update.json
+        if: steps.meta.outputs.exists == 'false'
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p release_assets
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            if [ -f "$src" ]; then
+              cp "$src" "release_assets/fabi-bronze-${VERSION}-${abi}.apk"
+            fi
+          done
+
+          NOTES="$(git log -1 --pretty=%B | sed '/^Co-authored-by:/d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+          export NOTES
+
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+
+          version = os.environ["VERSION"]
+          build = int(os.environ["BUILD"])
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          notes = os.environ.get("NOTES", "").strip()
+          out_dir = pathlib.Path("release_assets")
+          apks = {}
+
+          for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+              apk = out_dir / f"fabi-bronze-{version}-{abi}.apk"
+              if not apk.is_file():
+                  continue
+              h = hashlib.sha256()
+              with apk.open("rb") as f:
+                  for chunk in iter(lambda: f.read(65536), b""):
+                      h.update(chunk)
+              apks[abi] = {
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{apk.name}",
+                  "sha256": h.hexdigest(),
+                  "size": apk.stat().st_size,
+              }
+
+          if not apks:
+              raise SystemExit("Nenhum APK gerado para publicação.")
+
+          manifest = {
+              "version": version,
+              "build": build,
+              "notes": notes,
+              "apks": apks,
+          }
+          (out_dir / "update.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+          cat release_assets/update.json
+
+      - name: Publicar GitHub Release
+        if: steps.meta.outputs.exists == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          NOTES="$(git log -1 --pretty=%B | sed '/^Co-authored-by:/d')"
+          gh release create "$TAG" \
+            release_assets/fabi-bronze-"$VERSION"-*.apk \
+            release_assets/update.json \
+            --target "$GITHUB_SHA" \
+            --title "Fabi Bronze ${VERSION} (build ${BUILD})" \
+            --notes "$NOTES"
+
+      - name: Remover keystore temporária
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/release.jks"

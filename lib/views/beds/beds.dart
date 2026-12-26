@@ -4,6 +4,7 @@ import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:agendador_bronzeamento/views/update_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -34,7 +35,14 @@ class _BedsState extends State<Beds> {
       return Scaffold(
         appBar: AppBar(
           title: query == null
-              ? const Text('Macas')
+              ? const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BrandLogo(size: 32, radius: 10),
+                    SizedBox(width: 10),
+                    Text('Macas'),
+                  ],
+                )
               : TextField(
                   autofocus: true,
                   decoration: const InputDecoration(
@@ -75,6 +83,7 @@ class _BedsState extends State<Beds> {
                         : '${sessions.length - done} em andamento  •  $done em espera',
                   );
                 }),
+              if (query == null) const UpdateBanner(),
               if (timers.warning.value != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),

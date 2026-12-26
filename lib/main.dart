@@ -3,6 +3,7 @@ import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
+import 'package:agendador_bronzeamento/utils/app_updater.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:agendador_bronzeamento/utils/pt_br_localizations.dart';
 import 'package:agendador_bronzeamento/utils/theme.dart';
@@ -22,6 +23,7 @@ Future<void> main() async {
   final alerts = NotificationService();
   final timers = Get.put(TimerController(alerts, history));
   final home = Get.put(HomeController());
+  final updater = Get.put(UpdateController());
   final restored = Completer<void>();
   Future<void> onTap(NotificationResponse response) async {
     await restored.future;
@@ -42,6 +44,7 @@ Future<void> main() async {
   restored.complete();
   if (launch != null) await onTap(launch);
   runApp(const FabiBronze());
+  unawaited(updater.startup());
 }
 
 class FabiBronze extends StatelessWidget {

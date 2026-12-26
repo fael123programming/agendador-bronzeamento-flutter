@@ -5,27 +5,41 @@ ThemeData bronzeTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final colors =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xffb83f4a),
+        seedColor: const Color(0xff9a571b),
         brightness: brightness,
         dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
       ).copyWith(
-        primary: dark ? const Color(0xffffb3a9) : const Color(0xffa22d42),
-        onPrimary: dark ? const Color(0xff62001d) : Colors.white,
+        primary: dark ? const Color(0xffecc170) : const Color(0xff4a1d0b),
+        onPrimary: dark ? const Color(0xff381506) : Colors.white,
         primaryContainer: dark
-            ? const Color(0xff782637)
-            : const Color(0xffffdad5),
+            ? const Color(0xff5c3010)
+            : const Color(0xfff4dec0),
         onPrimaryContainer: dark
-            ? const Color(0xffffdad5)
-            : const Color(0xff77182e),
+            ? const Color(0xfffbe7c8)
+            : const Color(0xff411809),
+        secondary: dark ? const Color(0xffd7a465) : const Color(0xff6b3812),
         secondaryContainer: dark
-            ? const Color(0xff593720)
-            : const Color(0xffffe4c6),
+            ? const Color(0xff422413)
+            : const Color(0xfff5e6d3),
         onSecondaryContainer: dark
-            ? const Color(0xffffdebd)
-            : const Color(0xff663714),
-        surface: dark ? const Color(0xff191516) : const Color(0xfffff8f5),
-        surfaceContainerLow: dark ? const Color(0xff282022) : Colors.white,
-        tertiary: dark ? const Color(0xff8ed5c4) : const Color(0xff14695e),
+            ? const Color(0xfff5dcb9)
+            : const Color(0xff411809),
+        tertiary: dark ? const Color(0xffc78a52) : const Color(0xffa86719),
+        onTertiary: dark ? const Color(0xff381506) : Colors.white,
+        surface: dark ? const Color(0xff19110c) : const Color(0xfffcf6ee),
+        surfaceContainerLow: dark
+            ? const Color(0xff251a13)
+            : const Color(0xfffffdf9),
+        surfaceContainerHighest: dark
+            ? const Color(0xff3c2a1e)
+            : const Color(0xffeedecc),
+        onSurface: dark ? const Color(0xfff7ede3) : const Color(0xff311408),
+        onSurfaceVariant: dark
+            ? const Color(0xffcdb7a4)
+            : const Color(0xff6d4e3a),
+        outlineVariant: dark
+            ? const Color(0xff4c3627)
+            : const Color(0xffe2ceb6),
       );
   final base = ThemeData(useMaterial3: true, colorScheme: colors);
   final text = base.textTheme;

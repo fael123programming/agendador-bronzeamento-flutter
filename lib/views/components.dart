@@ -139,6 +139,47 @@ class EmptyView extends StatelessWidget {
   }
 }
 
+class BrandLogo extends StatelessWidget {
+  const BrandLogo({super.key, this.size = 48, this.radius = 16});
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xfffcf3ea),
+        borderRadius: border,
+        border: Border.all(
+          color: const Color(0xffdfa852).withValues(alpha: 0.55),
+          width: size >= 80 ? 1.4 : 1,
+        ),
+        boxShadow: size >= 80
+            ? [
+                BoxShadow(
+                  color: const Color(0xff411809).withValues(alpha: 0.12),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ]
+            : null,
+      ),
+      child: ClipRRect(
+        borderRadius: border,
+        child: Image.asset(
+          'assets/logo.jpg',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          semanticLabel: 'Logo Fabi Bronze',
+        ),
+      ),
+    );
+  }
+}
+
 /// A ilustração acompanha a largura do cartão e não contém texto.
 class SunPanel extends StatelessWidget {
   const SunPanel({
@@ -159,7 +200,7 @@ class SunPanel extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.bottomLeft,
           end: Alignment.topRight,
-          colors: [Color(0xff56172f), Color(0xff96314a), Color(0xffd45b4c)],
+          colors: [Color(0xff3b1507), Color(0xff7c4113), Color(0xffc98b2e)],
         ),
       ),
       child: ClipRRect(
@@ -175,7 +216,7 @@ class SunPanel extends StatelessWidget {
                   Text(
                     label,
                     style: text.labelLarge?.copyWith(
-                      color: const Color(0xffffe2cc),
+                      color: const Color(0xfff6d89c),
                       letterSpacing: 0.6,
                     ),
                   ),
@@ -208,12 +249,12 @@ class _Sunset extends CustomPainter {
     final w = size.width, h = size.height;
     final center = Offset(.87 * w, .44 * h);
     final r = (w * .095).clamp(20.0, h * .28);
-    final brush = Paint()..color = const Color(0xffffd28d);
+    final brush = Paint()..color = const Color(0xfff3cb79);
     canvas.drawCircle(center, r, brush);
     brush
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = const Color(0x66ffdbab);
+      ..color = const Color(0x59f6d89c);
     for (int i = 1; i <= 3; i++) {
       canvas.drawCircle(center, r + 8 * i, brush);
     }
@@ -226,9 +267,9 @@ class _Sunset extends CustomPainter {
         ..lineTo(w, h)
         ..close();
       brush.color = const [
-        Color(0xffda624f),
-        Color(0xffb74249),
-        Color(0xff8f2942),
+        Color(0xffcf9336),
+        Color(0xff9a571b),
+        Color(0xff5d280c),
       ][i];
       canvas.drawPath(path, brush);
     }

@@ -11,8 +11,10 @@ class About extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(18),
         children: [
+          const Center(child: BrandLogo(size: 112, radius: 24)),
+          const SizedBox(height: 18),
           const SunPanel(
-            label: 'VERSÃO 2.3.0',
+            label: 'VERSÃO 2.4.0',
             title: 'Fabi Bronze',
             subtitle: 'Gestão de macas, clientes e bronzes.',
           ),

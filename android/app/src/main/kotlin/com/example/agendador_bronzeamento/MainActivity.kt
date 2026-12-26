@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var alarmsChannel: MethodChannel? = null
+    private var updaterChannel: MethodChannel? = null
     private var pendingSoundPick: MethodChannel.Result? = null
     private var previewPlayer: MediaPlayer? = null
     private var previewActive = false
@@ -70,11 +71,62 @@ class MainActivity : FlutterActivity() {
                 result.error("alarm", error.message, null)
             }
         }
+
+        val updater = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fabi_bronze/updater")
+        updaterChannel = updater
+        updater.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "info" -> result.success(AppUpdater.appInfo(applicationContext))
+                    "canInstall" -> result.success(AppUpdater.canInstall(applicationContext))
+                    "openInstallSettings" -> {
+                        AppUpdater.openInstallPermission(this)
+                        result.success(null)
+                    }
+                    "clearCache" -> {
+                        AppUpdater.clearCache(applicationContext)
+                        result.success(null)
+                    }
+                    "verifySha256" -> {
+                        val args = call.arguments as Map<*, *>
+                        val path = args["path"] as String
+                        val sha256 = args["sha256"] as String
+                        Thread {
+                            try {
+                                val ok = AppUpdater.verifySha256(applicationContext, path, sha256)
+                                mainHandler.post {
+                                    try {
+                                        result.success(ok)
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                mainHandler.post {
+                                    try {
+                                        result.error("updater", error.message, null)
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }
+                        }.start()
+                    }
+                    "install" -> {
+                        AppUpdater.installApk(this, call.arguments as String)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                result.error("updater", error.message, null)
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         alarmsChannel?.setMethodCallHandler(null)
         alarmsChannel = null
+        updaterChannel?.setMethodCallHandler(null)
+        updaterChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -242,6 +294,7 @@ class MainActivity : FlutterActivity() {
         }
         pendingSoundPick = null
         alarmsChannel = null
+        updaterChannel = null
         super.onDestroy()
     }
 }
