@@ -41,7 +41,7 @@ class _BedsState extends State<Beds> {
                   children: [
                     BrandLogo(size: 32, radius: 10),
                     SizedBox(width: 10),
-                    Text('Macas'),
+                    Flexible(child: Text('Macas')),
                   ],
                 )
               : TextField(
@@ -77,9 +77,10 @@ class _BedsState extends State<Beds> {
               if (query == null)
                 Obx(() {
                   final now = timers.now.value;
-                  final done = sessions
-                      .where((s) => s.remaining(now) == 0)
-                      .length;
+                  final waiting = sessions.where((s) => s.remaining(now) == 0);
+                  final running = sessions.length - waiting.length;
+                  final finishing = waiting.where((s) => s.last).length;
+                  final turning = waiting.length - finishing;
                   return SunPanel(
                     label: 'FABI BRONZE',
                     title: sessions.isEmpty
@@ -87,7 +88,12 @@ class _BedsState extends State<Beds> {
                         : '${sessions.length} ${sessions.length == 1 ? "maca" : "macas"}',
                     subtitle: sessions.isEmpty
                         ? 'Tudo pronto para começar.'
-                        : '${sessions.length - done} em andamento  •  $done em espera',
+                        : [
+                            if (running > 0) '$running em andamento',
+                            if (turning > 0) '$turning para virar',
+                            if (finishing > 0) '$finishing para salvar',
+                            // Espaço fixo: a linha só quebra entre os grupos.
+                          ].map((p) => p.replaceAll(' ', '\u00a0')).join('  •  '),
                   );
                 }),
               if (query == null) const UpdateBanner(),

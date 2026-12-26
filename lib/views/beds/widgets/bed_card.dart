@@ -581,23 +581,21 @@ class _ActiveTimingSheet extends StatelessWidget {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            FilledButton.tonalIcon(
+                            FilledButton.tonal(
                               onPressed: remaining > 60
                                   ? () => adjustCurrent(
                                       (remaining - deltaStep).clamp(60, 86399),
                                     )
                                   : null,
-                              icon: const Icon(Icons.remove_rounded, size: 18),
-                              label: Text('− $deltaLabel'),
+                              child: Text('− $deltaLabel'),
                             ),
-                            FilledButton.tonalIcon(
+                            FilledButton.tonal(
                               onPressed: remaining < 86399
                                   ? () => adjustCurrent(
                                       (remaining + deltaStep).clamp(1, 86399),
                                     )
                                   : null,
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: Text('+ $deltaLabel'),
+                              child: Text('+ $deltaLabel'),
                             ),
                             OutlinedButton.icon(
                               onPressed: () async {

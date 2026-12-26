@@ -59,6 +59,26 @@ class AdCanvas extends StatelessWidget {
   }
 }
 
+/// Texto de uma linha que diminui para caber, em vez de terminar em
+/// reticências. A arte é publicada como imagem: o que for cortado se perde.
+class _FitLine extends StatelessWidget {
+  const _FitLine(
+    this.text, {
+    required this.style,
+    this.alignment = Alignment.center,
+  });
+  final String text;
+  final TextStyle style;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: alignment,
+    child: Text(text, maxLines: 1, softWrap: false, style: style),
+  );
+}
+
 String _weatherPillLabel(DayAdDraft draft) {
   final day = AdCopyBank.weekdayAbbr(draft.weekday).toUpperCase();
   final temp = draft.temperatureC != null ? ' • ${draft.temperatureC}°C' : '';
@@ -280,11 +300,8 @@ class _SolarArt extends StatelessWidget {
                         ),
                       ],
                     ),
-                    child: Text(
+                    child: _FitLine(
                       draft.highlight,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'DancingScript',
                         color: const Color(0xFF4A1D0B),
@@ -469,11 +486,8 @@ class _BoutiqueArt extends StatelessWidget {
                 ],
                 if (draft.highlight.trim().isNotEmpty) ...[
                   SizedBox(height: isStory ? 20 : 8),
-                  Text(
+                  _FitLine(
                     draft.highlight,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: 'DancingScript',
                       color: const Color(0xFF9F6818),
@@ -722,11 +736,8 @@ class _BlackGoldArt extends StatelessWidget {
                 ],
                 if (draft.highlight.trim().isNotEmpty) ...[
                   SizedBox(height: isStory ? 10 : 6),
-                  Text(
+                  _FitLine(
                     draft.highlight,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: 'DancingScript',
                       color: const Color(0xFFF2CF7F),
@@ -811,6 +822,15 @@ class _TropicalArt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isStory = draft.format == AdFormat.story;
+    final tagline = draft.highlight.trim().isNotEmpty
+        ? draft.highlight
+        : brand.subtitle;
+    final taglineStyle = TextStyle(
+      color: Colors.white,
+      fontSize: isStory ? 21 : 14.5,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0.3,
+    );
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -863,20 +883,16 @@ class _TropicalArt extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  draft.highlight.trim().isNotEmpty
-                      ? draft.highlight
-                      : brand.subtitle,
-                  textAlign: TextAlign.center,
-                  maxLines: isStory ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isStory ? 21 : 14.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.3,
-                  ),
-                ),
+                if (isStory)
+                  Text(
+                    tagline,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: taglineStyle,
+                  )
+                else
+                  _FitLine(tagline, style: taglineStyle),
                 const Spacer(),
                 Container(
                   width: double.infinity,
@@ -1187,69 +1203,52 @@ class _PhotoDayArt extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (draft.highlight.trim().isNotEmpty ||
-                        brand.whatsapp.trim().isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          if (draft.highlight.trim().isNotEmpty)
-                            Expanded(
+                    if (draft.highlight.trim().isNotEmpty) ...[
+                      SizedBox(height: isStory ? 12 : 8),
+                      _FitLine(
+                        draft.highlight,
+                        alignment: Alignment.centerLeft,
+                        style: const TextStyle(
+                          color: Color(0xFFF7DA95),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                    if (brand.whatsapp.trim().isNotEmpty) ...[
+                      SizedBox(height: isStory ? 12 : 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE7BA59),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.chat_rounded,
+                              size: 13,
+                              color: Color(0xFF331406),
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
                               child: Text(
-                                draft.highlight,
+                                brand.whatsapp,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  color: Color(0xFFF7DA95),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          if (brand.whatsapp.trim().isNotEmpty) ...[
-                            if (draft.highlight.trim().isNotEmpty)
-                              const SizedBox(width: 8),
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: draft.highlight.trim().isNotEmpty
-                                    ? 175
-                                    : 276,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFE7BA59),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.chat_rounded,
-                                      size: 13,
-                                      color: Color(0xFF331406),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        brand.whatsapp,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Color(0xFF331406),
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                  color: Color(0xFF331406),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ),
                           ],
-                        ],
+                        ),
                       ),
                     ],
                   ],

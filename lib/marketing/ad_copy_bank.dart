@@ -307,6 +307,16 @@ class AdCopyBank {
   static List<AdCopyTemplate> copiesForWeekday(int weekday) =>
       _byWeekday[weekday.clamp(1, 7)]!;
 
+  /// Se os textos do rascunho não são uma das frases prontas daquele dia.
+  static bool hasCustomText(DayAdDraft draft) =>
+      !copiesForWeekday(draft.weekday).any(
+        (copy) =>
+            copy.kicker == draft.kicker &&
+            copy.headline == draft.headline &&
+            copy.subheadline == draft.subheadline &&
+            copy.highlight == draft.highlight,
+      );
+
   static List<AdStyle> get _weeklyStyleRotation => const [
     AdStyle.boutique,
     AdStyle.solar,

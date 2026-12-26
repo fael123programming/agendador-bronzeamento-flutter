@@ -13,7 +13,8 @@ class AdController extends GetxController {
     WeatherForecastService? weatherService,
   }) : clock = clock ?? DateTime.now,
        _weatherService = weatherService ?? WeatherForecastService() {
-    weekStart = AdCopyBank.mondayOf(this.clock()).obs;
+    _currentMonday = AdCopyBank.mondayOf(this.clock());
+    weekStart = _currentMonday.obs;
   }
 
   final DateTime Function() clock;
@@ -28,12 +29,27 @@ class AdController extends GetxController {
   final Map<String, DailyWeather> _forecastCache = {};
   int _loadToken = 0;
 
+  /// Segunda-feira da semana corrente na última vez em que foi conferida.
+  late DateTime _currentMonday;
+
   String get weekKey => AdCopyBank.weekKeyFor(weekStart.value);
 
   int get publishedCount => days.where((d) => d.published).length;
 
+  String get _city {
+    final city = brand.value.city.trim();
+    return city.isEmpty ? BrandProfile.defaults.city : city;
+  }
+
+  /// A previsão guardada só vale para a cidade em que foi consultada.
+  void _applyBrand(BrandProfile updated) {
+    final previousCity = _city;
+    brand.value = updated;
+    if (_city != previousCity) _forecastCache.clear();
+  }
+
   Future<void> init() async {
-    brand.value = await _db.selectBrandProfile();
+    _applyBrand(await _db.selectBrandProfile());
     await loadWeek(weekStart.value);
   }
 
@@ -70,6 +86,27 @@ class AdController extends GetxController {
   }
 
   Future<void> goToCurrentWeek() => loadWeek(clock());
+
+  /// Passa para a semana nova quando a data vira, se a tela estava na semana
+  /// corrente. Outra semana, escolhida pela pessoa, continua aberta.
+  Future<void> followToday() async {
+    final previous = _currentMonday;
+    _currentMonday = AdCopyBank.mondayOf(clock());
+    if (previous != _currentMonday && weekStart.value == previous) {
+      await loadWeek(_currentMonday);
+    }
+  }
+
+  Future<void> chooseWeather(DayAdDraft draft, WeatherMood mood) =>
+      updateDraft(draft.copyWith(weather: mood, weatherChosen: true));
+
+  /// Devolve o dia à previsão do tempo.
+  Future<void> releaseWeather(DayAdDraft draft) => updateDraft(
+    draft.copyWith(
+      weather: _forecastCache[_dateKey(draft.date)]?.mood,
+      weatherChosen: false,
+    ),
+  );
 
   Future<void> updateDraft(DayAdDraft updated) async {
     final index = days.indexWhere(
@@ -124,7 +161,7 @@ class AdController extends GetxController {
 
   Future<void> saveBrand(BrandProfile updated) async {
     await _db.saveBrandProfile(updated);
-    brand.value = updated;
+    _applyBrand(updated);
     if (days.isNotEmpty) {
       await loadWeek(weekStart.value);
     }
@@ -135,14 +172,25 @@ class AdController extends GetxController {
     loadingWeather.value = true;
     weatherStatus.value = null;
     try {
-      final forecast = await _weatherService.fetchWeekForecast();
+      final city = _city;
+      final place = await _weatherService.locate(city);
+      if (place == null) {
+        weatherStatus.value =
+            'Não encontrei a cidade “$city”. Confira em Dados da marca.';
+        return false;
+      }
+      final forecast = await _weatherService.fetchWeekForecast(place: place);
+      if (_city != city) {
+        weatherStatus.value = 'A cidade mudou. Atualize a previsão de novo.';
+        return false;
+      }
       if (forecast.isEmpty) {
         weatherStatus.value = 'Previsão indisponível no momento.';
         return false;
       }
       _forecastCache.addAll(forecast);
       final snapshot = days.toList();
-      var applied = 0;
+      var applied = 0, kept = 0;
       for (final d in snapshot) {
         final info = _forecastCache[_dateKey(d.date)];
         if (info != null) {
@@ -151,7 +199,7 @@ class AdController extends GetxController {
           );
           final target = current ?? d;
           final updated = target.copyWith(
-            weather: info.mood,
+            weather: target.weatherChosen ? null : info.mood,
             temperatureC: info.maxTempC,
           );
           await _db.saveWeeklyAd(updated);
@@ -159,18 +207,18 @@ class AdController extends GetxController {
             (item) => item.weekKey == updated.weekKey && item.weekday == updated.weekday,
           );
           if (idx >= 0) days[idx] = updated;
-          applied++;
+          target.weatherChosen ? kept++ : applied++;
         }
       }
-      final city = brand.value.city.trim();
-      final isPiracanjuba = city.toLowerCase().contains('piracanjuba');
-      final locationLabel = isPiracanjuba && city.isNotEmpty
-          ? city
-          : 'Piracanjuba - GO';
-      weatherStatus.value = applied > 0
-          ? 'Clima atualizado para $locationLabel ($applied dias).'
+      final keptLabel = switch (kept) {
+        0 => '',
+        1 => ' 1 dia manteve o clima que você escolheu.',
+        _ => ' $kept dias mantiveram o clima que você escolheu.',
+      };
+      weatherStatus.value = applied + kept > 0
+          ? 'Clima atualizado para $city ($applied ${applied == 1 ? 'dia' : 'dias'}).$keptLabel'
           : 'Previsão disponível apenas para os próximos 7 dias.';
-      return applied > 0;
+      return applied + kept > 0;
     } catch (_) {
       weatherStatus.value =
           'Não foi possível consultar o clima agora. Você pode escolher o clima manualmente.';

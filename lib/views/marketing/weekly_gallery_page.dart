@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:agendador_bronzeamento/marketing/ad_controller.dart';
 import 'package:agendador_bronzeamento/marketing/ad_copy_bank.dart';
 import 'package:agendador_bronzeamento/marketing/ad_models.dart';
@@ -15,15 +16,56 @@ class WeeklyGalleryPage extends StatefulWidget {
   State<WeeklyGalleryPage> createState() => _WeeklyGalleryPageState();
 }
 
-class _WeeklyGalleryPageState extends State<WeeklyGalleryPage> {
+class _WeeklyGalleryPageState extends State<WeeklyGalleryPage>
+    with WidgetsBindingObserver {
   AdController get _ads => Get.find<AdController>();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (_ads.days.isEmpty) {
       _ads.init();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Também roda quando se fecha o que estava aberto por cima da galeria.
+    if (ModalRoute.of(context)?.isCurrent ?? true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _followToday());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midnight?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _followToday();
+  }
+
+  Timer? _midnight;
+
+  /// Atualiza "Hoje" e a semana quando a data vira. Com o editor ou um diálogo
+  /// por cima, espera a volta: trocar a semana ali mudaria a arte em edição.
+  void _followToday() {
+    if (!mounted) return;
+    _midnight?.cancel();
+    final now = _ads.clock();
+    _midnight = Timer(
+      DateTime(now.year, now.month, now.day + 1).difference(now) +
+          const Duration(seconds: 1),
+      _followToday,
+    );
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    setState(() {});
+    _ads.followToday();
   }
 
   String _weekRangeLabel(DateTime monday) {
@@ -46,7 +88,7 @@ class _WeeklyGalleryPageState extends State<WeeklyGalleryPage> {
     final accepted = await confirm(
       context,
       'Restaurar artes desta semana?',
-      'As edições manuais feitas nos dias desta semana voltarão para as sugestões automáticas.',
+      'Os textos, estilos e climas editados voltarão para as sugestões automáticas. As fotos escolhidas e as marcas de publicado desta semana também serão apagadas.',
       'Restaurar',
     );
     if (!accepted) return;

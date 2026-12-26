@@ -110,6 +110,19 @@ class _AdEditorPageState extends State<AdEditorPage> {
     }
   }
 
+  Future<void> _newPhrase(DayAdDraft draft) async {
+    if (AdCopyBank.hasCustomText(draft) &&
+        !await confirm(
+          context,
+          'Trocar o texto digitado?',
+          'A frase pronta vai substituir todos os textos desta arte, inclusive os que você digitou.',
+          'Trocar',
+        )) {
+      return;
+    }
+    await _ads.cycleCopy(draft);
+  }
+
   Future<void> _copyCaption(DayAdDraft draft) async {
     final caption = AdCopyBank.buildCaption(draft, _ads.brand.value);
     await Clipboard.setData(ClipboardData(text: caption));
@@ -349,7 +362,7 @@ class _AdEditorPageState extends State<AdEditorPage> {
                 alignment: WrapAlignment.center,
                 children: [
                   FilledButton.tonalIcon(
-                    onPressed: () => _ads.cycleCopy(draft),
+                    onPressed: () => _newPhrase(draft),
                     icon: const Icon(Icons.auto_awesome_outlined, size: 18),
                     label: const Text('Nova frase'),
                   ),
@@ -467,10 +480,21 @@ class _AdEditorPageState extends State<AdEditorPage> {
                       label: Text(mood.label),
                       selected: draft.weather == mood,
                       onSelected: (_) =>
-                          _ads.updateDraft(draft.copyWith(weather: mood)),
+                          draft.weatherChosen && draft.weather == mood
+                          ? _ads.releaseWeather(draft)
+                          : _ads.chooseWeather(draft, mood),
                     ),
                 ],
               ),
+              if (draft.weatherChosen) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Escolhido por você: a previsão não muda este dia. Toque de novo no clima marcado para voltar à previsão.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
               const SizedBox(height: 18),
               // Legenda pronta para acompanhar a postagem.
               Card(

@@ -153,7 +153,7 @@ class _DatabaseState extends State<Database> {
                             if (await confirm(
                               context,
                               'Apagar bronzes de $year?',
-                              'Esta ação é permanente. Os cadastros das clientes serão mantidos.',
+                              'Esta ação é permanente e também apaga os pacotes iniciados e concluídos em $year, com a receita deles. Os cadastros das clientes serão mantidos.',
                               'Apagar',
                               destructive: true,
                             )) {

@@ -33,7 +33,7 @@ Future<void> main() async {
   final restored = Completer<void>();
   Future<void> onTap(NotificationResponse response) async {
     await restored.future;
-    home.index.value = 0;
+    home.showBeds();
     await timers.respond(response.id, response.payload, response.actionId);
   }
 
@@ -61,6 +61,7 @@ class FabiBronze extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Fabi Bronze',
+    navigatorKey: Get.find<HomeController>().navigator,
     debugShowCheckedModeBanner: false,
     theme: bronzeTheme(Brightness.light),
     darkTheme: bronzeTheme(Brightness.dark),

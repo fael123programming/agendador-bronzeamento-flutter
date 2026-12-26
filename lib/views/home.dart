@@ -9,7 +9,31 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 class HomeController extends GetxController {
+  static const _bedsRoute = 'macas';
   final index = 0.obs;
+  final navigator = GlobalKey<NavigatorState>();
+
+  /// Mostra as macas a partir do aviso do alarme. Com outra tela aberta, abre
+  /// as macas por cima dela, para não descartar o que estava sendo digitado.
+  void showBeds() {
+    final nav = navigator.currentState;
+    if (nav == null || !nav.canPop()) {
+      index.value = 0;
+      return;
+    }
+    Route<dynamic>? top;
+    nav.popUntil((route) {
+      top = route;
+      return true;
+    });
+    if (top?.settings.name == _bedsRoute) return;
+    nav.push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: _bedsRoute),
+        builder: (_) => const Beds(),
+      ),
+    );
+  }
 }
 
 class Home extends StatelessWidget {

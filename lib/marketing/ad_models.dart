@@ -203,7 +203,12 @@ class DayAdDraft {
     this.showExtraServices = false,
     this.published = false,
     this.temperatureC,
+    this.weatherChosen = false,
   });
+
+  /// Marca, na própria coluna `weather`, o clima escolhido à mão. Assim o
+  /// banco e os backups continuam na mesma versão.
+  static const _chosenSuffix = ':manual';
 
   final String weekKey;
   final int weekday; // 1 = Segunda .. 7 = Domingo
@@ -220,6 +225,9 @@ class DayAdDraft {
   final bool showExtraServices;
   final bool published;
   final int? temperatureC;
+
+  /// O clima foi escolhido à mão e a previsão não deve trocá-lo.
+  final bool weatherChosen;
 
   String get storageKey => '${weekKey}_$weekday';
 
@@ -238,6 +246,7 @@ class DayAdDraft {
     bool? published,
     int? temperatureC,
     bool clearTemperature = false,
+    bool? weatherChosen,
   }) => DayAdDraft(
     weekKey: weekKey,
     weekday: weekday,
@@ -254,6 +263,7 @@ class DayAdDraft {
     showExtraServices: showExtraServices ?? this.showExtraServices,
     published: published ?? this.published,
     temperatureC: clearTemperature ? null : (temperatureC ?? this.temperatureC),
+    weatherChosen: weatherChosen ?? this.weatherChosen,
   );
 
   Map<String, Object?> toMap() => {
@@ -261,7 +271,9 @@ class DayAdDraft {
     'weekday': weekday,
     'style': style.dbValue,
     'format': format.dbValue,
-    'weather': weather.dbValue,
+    'weather': weatherChosen
+        ? '${weather.dbValue}$_chosenSuffix'
+        : weather.dbValue,
     'kicker': kicker,
     'headline': headline,
     'subheadline': subheadline,
@@ -281,7 +293,11 @@ class DayAdDraft {
     date: date,
     style: AdStyle.fromDb(map['style'] as String?),
     format: AdFormat.fromDb(map['format'] as String?),
-    weather: WeatherMood.fromDb(map['weather'] as String?),
+    weather: WeatherMood.fromDb(
+      (map['weather'] as String?)?.replaceFirst(_chosenSuffix, ''),
+    ),
+    weatherChosen:
+        (map['weather'] as String?)?.endsWith(_chosenSuffix) ?? false,
     kicker: (map['kicker'] as String?) ?? '',
     headline: (map['headline'] as String?) ?? '',
     subheadline: (map['subheadline'] as String?) ?? '',

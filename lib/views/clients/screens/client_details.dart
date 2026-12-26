@@ -95,7 +95,7 @@ class _ClientDetailsState extends State<ClientDetails> {
         if (!await confirm(
           context,
           'Excluir cliente?',
-          'O cadastro de ${old.name} e todos os seus bronzes serão apagados.',
+          'O cadastro de ${old.name}, todos os seus bronzes e pacotes, e a receita deles, serão apagados para sempre.',
           'Excluir',
           destructive: true,
         )) {
