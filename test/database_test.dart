@@ -11,6 +11,30 @@ import 'package:path/path.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'support.dart';
 
+const _legacyBronzeTable = '''
+  CREATE TABLE Bronze (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    clientId INTEGER NOT NULL,
+    turnArounds INTEGER NOT NULL CHECK(turnArounds > 0),
+    totalSecs INTEGER NOT NULL CHECK(totalSecs > 0),
+    price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
+    timestamp TIMESTAMP NOT NULL,
+    FOREIGN KEY (clientId) REFERENCES Client(id) ON DELETE CASCADE
+  )
+''';
+
+const _legacyConfigTable = '''
+  CREATE TABLE Config (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    defaultHours INTEGER NOT NULL,
+    defaultMins INTEGER NOT NULL,
+    defaultSecs INTEGER NOT NULL,
+    turnArounds INTEGER NOT NULL CHECK(turnArounds > 0),
+    price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
+    CHECK (defaultHours + defaultMins + defaultSecs > 0)
+  )
+''';
+
 void main() {
   setupSqlite();
   late Fixture f;
@@ -29,11 +53,11 @@ void main() {
         version: 1,
         onCreate: (db, _) async {
           await db.execute(DatabaseHelper.clientTable);
-          await db.execute(DatabaseHelper.bronzeTable);
-          await db.execute(DatabaseHelper.configTable);
+          await db.execute(_legacyBronzeTable);
+          await db.execute(_legacyConfigTable);
         },
       );
-      await legacy.insert('Config', defaults().toMap());
+      await legacy.insert('Config', defaults().toMap()..remove('turnDurations'));
       await legacy.insert('Client', {
         ...newClient('Ana').toMap(),
         'bronzes': 33,
@@ -46,16 +70,23 @@ void main() {
           turnArounds: 2,
           price: Decimal.parse('30.50'),
           timestamp: f.time,
-        ).toMap(),
+        ).toMap()..remove('turnDurations'),
       );
       await legacy.close();
       expect((await f.db.database).path, file);
       expect((await f.db.selectAllClients()).single.bronzes.value, 1);
       expect((await f.db.selectConfig())!.seconds, 10);
       expect((await f.db.selectConfig())!.turnArounds, 2);
+      final seeded = await f.db.selectTurnPresets();
       expect(
-        (await f.db.selectTurnPresets()).map((p) => p.seconds),
-        containsAll([1800, 1500, 1200, 900, 10]),
+        seeded.where((p) => p.kind == TurnPresetKind.maca).map((p) => p.seconds),
+        containsAll([1500, 1200, 900, 10]),
+      );
+      expect(
+        seeded
+            .where((p) => p.kind == TurnPresetKind.cadeira)
+            .map((p) => p.seconds),
+        [720, 600],
       );
       expect(
         (await f.db.selectAllBronzes()).single.price,
@@ -76,8 +107,8 @@ void main() {
         version: 2,
         onCreate: (db, _) async {
           await db.execute(DatabaseHelper.clientTable);
-          await db.execute(DatabaseHelper.bronzeTable);
-          await db.execute(DatabaseHelper.configTable);
+          await db.execute(_legacyBronzeTable);
+          await db.execute(_legacyConfigTable);
           await db.execute('''
             CREATE TABLE ActiveSession (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,7 +132,7 @@ void main() {
           defaultSecs: 0,
           turnArounds: 4,
           price: Decimal.parse('80.00'),
-        ).toMap(),
+        ).toMap()..remove('turnDurations'),
       );
       await v2.insert('Client', newClient('Ana').toMap());
       await v2.insert('Client', newClient('Bia').toMap());
@@ -120,9 +151,21 @@ void main() {
       final upgradedConfig = (await f.db.selectConfig())!;
       expect(upgradedConfig.turnArounds, 6);
       expect(upgradedConfig.seconds, 1500);
+      expect(upgradedConfig.durations, [1500, 1500, 600, 600, 1500, 1500]);
+      final upgradedPresets = await f.db.selectTurnPresets();
       expect(
-        (await f.db.selectTurnPresets()).map((p) => p.seconds).toList(),
-        [1800, 1500, 1200, 900],
+        upgradedPresets
+            .where((p) => p.kind == TurnPresetKind.maca)
+            .map((p) => p.seconds)
+            .toList(),
+        [1500, 1200, 900],
+      );
+      expect(
+        upgradedPresets
+            .where((p) => p.kind == TurnPresetKind.cadeira)
+            .map((p) => p.seconds)
+            .toList(),
+        [720, 600],
       );
       final restored = await f.db.sessions();
       expect(restored, hasLength(1));
@@ -145,8 +188,8 @@ void main() {
         version: 2,
         onCreate: (db, _) async {
           await db.execute(DatabaseHelper.clientTable);
-          await db.execute(DatabaseHelper.bronzeTable);
-          await db.execute(DatabaseHelper.configTable);
+          await db.execute(_legacyBronzeTable);
+          await db.execute(_legacyConfigTable);
           await db.execute('''
             CREATE TABLE ActiveSession (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -162,7 +205,7 @@ void main() {
           ''');
         },
       );
-      await v2.insert('Config', defaults().toMap());
+      await v2.insert('Config', defaults().toMap()..remove('turnDurations'));
       await v2.insert('Client', newClient('Ana').toMap());
       await v2.insert('ActiveSession', {
         'id': 12,
@@ -184,20 +227,125 @@ void main() {
   );
 
   test(
-    'opções de virada salvam em ordem decrescente, editam, excluem e bloqueiam duplicatas',
+    'atualização da versão 3 migra opções por estágio e diferencia Maca/Cadeira na Config',
+    () async {
+      final file = join(f.dir.path, 'base_de_dados.db');
+      final v3 = await openDatabase(
+        file,
+        version: 3,
+        onCreate: (db, _) async {
+          await db.execute(DatabaseHelper.clientTable);
+          await db.execute('''
+            CREATE TABLE Bronze (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              clientId INTEGER NOT NULL,
+              turnArounds INTEGER NOT NULL CHECK(turnArounds > 0),
+              totalSecs INTEGER NOT NULL CHECK(totalSecs > 0),
+              price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
+              timestamp TIMESTAMP NOT NULL,
+              FOREIGN KEY (clientId) REFERENCES Client(id) ON DELETE CASCADE
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE Config (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              defaultHours INTEGER NOT NULL,
+              defaultMins INTEGER NOT NULL,
+              defaultSecs INTEGER NOT NULL,
+              turnArounds INTEGER NOT NULL CHECK(turnArounds > 0),
+              price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
+              CHECK (defaultHours + defaultMins + defaultSecs > 0)
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE ActiveSession (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              clientId INTEGER NOT NULL UNIQUE REFERENCES Client(id) ON DELETE RESTRICT,
+              bed INTEGER NOT NULL UNIQUE CHECK (bed > 0),
+              seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86399),
+              turns INTEGER NOT NULL CHECK (turns BETWEEN 1 AND 6),
+              turn INTEGER NOT NULL CHECK (turn BETWEEN 1 AND turns),
+              price TEXT NOT NULL,
+              startedAt TEXT NOT NULL,
+              deadline INTEGER
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE TurnPreset (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              seconds INTEGER NOT NULL UNIQUE CHECK (seconds BETWEEN 1 AND 86399),
+              label TEXT NULL
+            )
+          ''');
+        },
+      );
+      await v3.insert('Config', {
+        'defaultHours': 0,
+        'defaultMins': 20,
+        'defaultSecs': 0,
+        'turnArounds': 6,
+        'price': '80',
+      });
+      await v3.insert('TurnPreset', {'seconds': 1800, 'label': null});
+      await v3.insert('TurnPreset', {'seconds': 1500, 'label': null});
+      await v3.insert('TurnPreset', {'seconds': 1200, 'label': null});
+      await v3.insert('TurnPreset', {'seconds': 1080, 'label': 'Sol fraco'});
+      await v3.insert('TurnPreset', {'seconds': 900, 'label': null});
+      await v3.insert('Client', newClient('Ana').toMap());
+      await v3.close();
+
+      final cfg = (await f.db.selectConfig())!;
+      expect(cfg.durations, [1200, 1200, 600, 600, 1200, 1200]);
+      await f.presets.fetch();
+      expect(
+        f.presets.forKind(TurnPresetKind.maca).map((p) => p.seconds).toList(),
+        [1500, 1200, 1080, 900],
+      );
+      expect(
+        f.presets.forKind(TurnPresetKind.cadeira).map((p) => p.seconds).toList(),
+        [720, 600],
+      );
+    },
+  );
+
+  test(
+    'opções de virada separam Maca e Cadeira, editam, excluem e bloqueiam duplicatas no mesmo tipo',
     () async {
       await f.presets.fetch();
       expect(
-        f.presets.presets.map((p) => p.seconds).toList(),
-        [1800, 1500, 1200, 900],
+        f.presets.forKind(TurnPresetKind.maca).map((p) => p.seconds).toList(),
+        [1500, 1200, 900],
       );
+      expect(
+        f.presets.forKind(TurnPresetKind.cadeira).map((p) => p.seconds).toList(),
+        [720, 600],
+      );
+      // Permite cadastrar o mesmo tempo (15 min) na Cadeira mesmo já existindo na Maca.
+      final chair15 = await f.presets.save(
+        const TurnPreset.toSave(
+          seconds: 900,
+          kind: TurnPresetKind.cadeira,
+          label: 'Nublado',
+        ),
+      );
+      expect(chair15.kind, TurnPresetKind.cadeira);
+
       final created = await f.presets.save(
-        const TurnPreset.toSave(seconds: 2100, label: 'Sol fraco'),
+        const TurnPreset.toSave(
+          seconds: 2100,
+          kind: TurnPresetKind.maca,
+          label: 'Sol fraco',
+        ),
       );
       expect(created.id, greaterThan(0));
-      expect(f.presets.presets.first.displayName, '35 min • Sol fraco');
+      expect(
+        f.presets.forKind(TurnPresetKind.maca).first.displayName,
+        '35 min • Sol fraco',
+      );
       await expectLater(
-        f.presets.save(const TurnPreset.toSave(seconds: 2100)),
+        f.presets.save(
+          const TurnPreset.toSave(seconds: 2100, kind: TurnPresetKind.maca),
+        ),
         throwsA(isA<UniqueConstraintException>()),
       );
       final relabeled = await f.presets.save(
@@ -208,22 +356,44 @@ void main() {
         relabeled.copyWith(seconds: 1320, label: 'Pele clara'),
       );
       expect(updated.formattedDuration, '22 min');
-      expect(f.presets.findBySeconds(1320)?.label, 'Pele clara');
+      expect(
+        f.presets.findByKindAndSeconds(TurnPresetKind.maca, 1320)?.label,
+        'Pele clara',
+      );
       await f.presets.delete(updated);
-      expect(f.presets.findBySeconds(1320), isNull);
+      expect(
+        f.presets.findByKindAndSeconds(TurnPresetKind.maca, 1320),
+        isNull,
+      );
     },
   );
 
   test(
-    'backup versão 3 exporta e importa opções de virada e rejeita opções inválidas',
+    'backup versão 4 exporta e importa opções por estágio e tempos por virada',
     () async {
-      await f.config.save(defaults(turns: 6));
+      await f.config.save(
+        defaults(
+          turns: 6,
+          seconds: 1200,
+          turnDurations: const [900, 1500, 600, 720, 1200, 1200],
+        ),
+      );
       await f.presets.fetch();
       await f.presets.save(
-        const TurnPreset.toSave(seconds: 1380, label: 'Pele sensível'),
+        const TurnPreset.toSave(
+          seconds: 840,
+          kind: TurnPresetKind.cadeira,
+          label: 'Sol fraco',
+        ),
       );
       await f.clients.save(newClient('Ana'));
-      final file = join(f.dir.path, 'backup_v3.db');
+      await f.timers.start(1, f.config.current.value!);
+      for (var i = 0; i < 6; i++) {
+        final current = f.timers.sessions.single;
+        f.time = f.time.add(Duration(seconds: current.seconds));
+        await f.timers.advance(current);
+      }
+      final file = join(f.dir.path, 'backup_v4.db');
       await f.db.exportTo(file);
       for (final p in f.presets.presets.toList()) {
         await f.presets.delete(p);
@@ -231,14 +401,31 @@ void main() {
       expect(await f.db.selectTurnPresets(), isEmpty);
       await f.db.importFrom(file);
       await f.presets.fetch();
-      expect(f.presets.findBySeconds(1380)?.label, 'Pele sensível');
+      await f.config.fetch();
+      await f.history.fetch();
+      expect(
+        f.presets.findByKindAndSeconds(TurnPresetKind.cadeira, 840)?.label,
+        'Sol fraco',
+      );
+      expect(
+        f.config.current.value!.durations,
+        [900, 1500, 600, 720, 1200, 1200],
+      );
+      expect(
+        f.history.bronzes.single.turnDurations,
+        [900, 1500, 600, 720, 1200, 1200],
+      );
+      expect(f.history.bronzes.single.sessionTotalSeconds, 6120);
 
-      // Backup v3 adulterado com id inválido na TurnPreset deve ser recusado.
+      // Backup v4 adulterado com id inválido na TurnPreset deve ser recusado.
       final corrupt = await openDatabase(file);
-      await corrupt.update('TurnPreset', {'id': -1}, where: 'seconds = 1380');
+      await corrupt.update('TurnPreset', {'id': -1}, where: 'seconds = 840');
       await corrupt.close();
       await expectLater(f.db.importFrom(file), throwsFormatException);
-      expect(f.presets.findBySeconds(1380)?.label, 'Pele sensível');
+      expect(
+        f.presets.findByKindAndSeconds(TurnPresetKind.cadeira, 840)?.label,
+        'Sol fraco',
+      );
     },
   );
 
@@ -343,6 +530,58 @@ void main() {
     await f.db.importFrom(file);
     expect((await f.db.selectAllClients()).single.name, 'Ana');
     expect(await f.db.sessions(), isEmpty);
+  });
+
+  test('importa backup da versão 3 preservando opções de Maca e semeando Cadeira', () async {
+    final file = join(f.dir.path, 'backup_v3.db');
+    final v3 = await openDatabase(
+      file,
+      version: 3,
+      onCreate: (db, _) async {
+        await db.execute(DatabaseHelper.clientTable);
+        await db.execute(_legacyBronzeTable);
+        await db.execute(_legacyConfigTable);
+        await db.execute('''
+          CREATE TABLE TurnPreset (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            seconds INTEGER NOT NULL UNIQUE CHECK (seconds BETWEEN 1 AND 86399),
+            label TEXT NULL
+          )
+        ''');
+      },
+    );
+    await v3.insert('Config', {
+      'defaultHours': 0,
+      'defaultMins': 20,
+      'defaultSecs': 0,
+      'turnArounds': 6,
+      'price': '80',
+    });
+    await v3.insert('TurnPreset', {'seconds': 1500, 'label': 'Nublado'});
+    await v3.insert('TurnPreset', {'seconds': 1200, 'label': null});
+    await v3.insert('Client', newClient('Mariana').toMap());
+    await v3.close();
+
+    await f.db.importFrom(file);
+    final importedConfig = (await f.db.selectConfig())!;
+    expect(importedConfig.turnArounds, 6);
+    expect(importedConfig.seconds, 1200);
+    final importedPresets = await f.db.selectTurnPresets();
+    expect(
+      importedPresets
+          .where((p) => p.kind == TurnPresetKind.maca)
+          .map((p) => (p.seconds, p.label))
+          .toList(),
+      [(1500, 'Nublado'), (1200, null)],
+    );
+    expect(
+      importedPresets
+          .where((p) => p.kind == TurnPresetKind.cadeira)
+          .map((p) => p.seconds)
+          .toList(),
+      [720, 600],
+    );
+    expect((await f.db.selectAllClients()).single.name, 'Mariana');
   });
 
   test('backup com referências inválidas não apaga dados locais', () async {

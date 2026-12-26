@@ -1,4 +1,5 @@
 import 'package:agendador_bronzeamento/database/models/client.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
@@ -10,6 +11,11 @@ class BedCard extends StatelessWidget {
   const BedCard({super.key, required this.session, required this.client});
   final Session session;
   final Client client;
+
+  List<TurnPreset> _presetsFor(TurnPresetKind kind) =>
+      Get.isRegistered<TurnPresetController>()
+          ? Get.find<TurnPresetController>().forKind(kind)
+          : const [];
 
   @override
   Widget build(BuildContext context) {
@@ -47,10 +53,50 @@ class BedCard extends StatelessWidget {
       }
     }
 
+    Future<void> setNextDuration(int newSeconds) async {
+      try {
+        await timers.updateTurnDuration(s, s.turn + 1, newSeconds);
+      } catch (error) {
+        if (context.mounted) message(context, TimerController.describe(error));
+      }
+    }
+
+    Future<void> editCustomNext() async {
+      if (nextStep == null) return;
+      final kind = nextStep.presetKind;
+      final chosen = await showTurnDurationDialog(
+        context,
+        title: 'Próxima virada • ${nextStep.label}',
+        initialSeconds: s.nextTurnSeconds ?? s.seconds,
+        kind: kind,
+        stagePresets: _presetsFor(kind),
+      );
+      if (chosen != null) await setNextDuration(chosen);
+    }
+
+    Future<void> openScheduleSheet() async {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _ActiveTimingSheet(sessionId: s.id, client: client),
+      );
+    }
+
     return Obx(() {
       final remaining = s.remaining(timers.now.value);
       final ready = remaining == 0;
       final color = ready ? scheme.primary : scheme.tertiary;
+      final nextSeconds = s.nextTurnSeconds;
+      final nextKind = nextStep?.presetKind ?? TurnPresetKind.maca;
+      final nextPresets = _presetsFor(nextKind);
+      final stagePresetSeconds = nextPresets.isNotEmpty
+          ? nextPresets.map((p) => p.seconds).toList()
+          : (nextKind == TurnPresetKind.cadeira
+                ? TurnPreset.defaultCadeiraSeconds
+                : TurnPreset.defaultMacaSeconds);
+      final quickChips = stagePresetSeconds.toList()..sort();
+
       return Card(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 12, 12, 16),
@@ -83,9 +129,22 @@ class BedCard extends StatelessWidget {
                   ),
                   PopupMenuButton<String>(
                     tooltip: 'Opções da maca ${s.bed}',
-                    onSelected: (value) =>
-                        act(discard: value == 'discard', skip: value == 'skip'),
+                    onSelected: (value) {
+                      if (value == 'timing') {
+                        openScheduleSheet();
+                      } else {
+                        act(
+                          discard: value == 'discard',
+                          skip: value == 'skip',
+                        );
+                      }
+                    },
                     itemBuilder: (_) => [
+                      if (!ready || !s.last)
+                        const PopupMenuItem(
+                          value: 'timing',
+                          child: Text('Ajustar tempos das viradas'),
+                        ),
                       if (!ready)
                         const PopupMenuItem(
                           value: 'skip',
@@ -134,7 +193,7 @@ class BedCard extends StatelessWidget {
                                 ? (nextStep != null
                                       ? 'Próxima: ${nextStep.label}'
                                       : 'Todas as viradas concluídas')
-                                : step.label,
+                                : '${step.label} • ${formatTurnDuration(s.seconds)}',
                             style: theme.textTheme.labelLarge?.copyWith(
                               color: ready
                                   ? scheme.onPrimaryContainer
@@ -236,6 +295,86 @@ class BedCard extends StatelessWidget {
                   ),
                 ),
               ],
+              if (ready && !s.last && nextSeconds != null) ...[
+                const SizedBox(height: 14),
+                Builder(
+                  builder: (_) {
+                    final shorter = stepTurnDuration(
+                      currentSeconds: nextSeconds,
+                      stagePresets: stagePresetSeconds,
+                      kind: nextKind,
+                      direction: -1,
+                    );
+                    final longer = stepTurnDuration(
+                      currentSeconds: nextSeconds,
+                      stagePresets: stagePresetSeconds,
+                      kind: nextKind,
+                      direction: 1,
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Tempo da próxima: ${formatTurnDuration(nextSeconds)}',
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                              ),
+                              IconButton.filledTonal(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Reduzir tempo da próxima virada',
+                                onPressed: shorter < nextSeconds
+                                    ? () => setNextDuration(shorter)
+                                    : null,
+                                icon: const Icon(
+                                  Icons.remove_rounded,
+                                  size: 18,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              IconButton.filledTonal(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Aumentar tempo da próxima virada',
+                                onPressed: longer > nextSeconds
+                                    ? () => setNextDuration(longer)
+                                    : null,
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final secs in quickChips)
+                                ChoiceChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(formatCompactTurnDuration(secs)),
+                                  selected: nextSeconds == secs,
+                                  onSelected: (_) => setNextDuration(secs),
+                                ),
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Outro'),
+                                onPressed: editCustomNext,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
               const SizedBox(height: 14),
               if (ready)
                 Padding(
@@ -243,7 +382,11 @@ class BedCard extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: () => act(),
                     icon: Icon(s.last ? Icons.check : Icons.play_arrow_rounded),
-                    label: Text(s.actionLabel),
+                    label: Text(
+                      s.last || nextSeconds == null
+                          ? s.actionLabel
+                          : 'Próxima virada • ${formatCompactTurnDuration(nextSeconds)}',
+                    ),
                   ),
                 )
               else
@@ -262,12 +405,202 @@ class BedCard extends StatelessWidget {
                       ),
                     ),
                     IconButton.filledTonal(
+                      tooltip: 'Ajustar tempos',
+                      onPressed: openScheduleSheet,
+                      icon: const Icon(Icons.tune_rounded),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
                       tooltip: 'Encerrar virada',
                       onPressed: () => act(skip: true),
                       icon: const Icon(Icons.skip_next_rounded),
                     ),
                   ],
                 ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _ActiveTimingSheet extends StatelessWidget {
+  const _ActiveTimingSheet({required this.sessionId, required this.client});
+  final int sessionId;
+  final Client client;
+
+  List<TurnPreset> _presetsFor(TurnPresetKind kind) =>
+      Get.isRegistered<TurnPresetController>()
+          ? Get.find<TurnPresetController>().forKind(kind)
+          : const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final timers = Get.find<TimerController>();
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Obx(() {
+      final s = timers.sessions.where((x) => x.id == sessionId).firstOrNull;
+      if (s == null) return const SizedBox.shrink();
+      final remaining = s.remaining(timers.now.value);
+      final running = s.deadline != null && remaining > 0;
+      final currentStep = s.currentStep;
+      final currentKind = currentStep?.presetKind ?? TurnPresetKind.maca;
+      final deltaStep = currentKind == TurnPresetKind.cadeira ? 120 : 300;
+      final deltaLabel = currentKind == TurnPresetKind.cadeira ? '2m' : '5m';
+
+      Future<void> adjustCurrent(int targetRemaining) async {
+        try {
+          await timers.adjustCurrentTurn(s, targetRemaining);
+        } catch (error) {
+          if (context.mounted) {
+            message(context, TimerController.describe(error));
+          }
+        }
+      }
+
+      Future<void> editUpcoming(int turnNumber) async {
+        final step = TurnStep.forTurn(turnNumber);
+        final kind = TurnStep.kindForTurn(turnNumber);
+        final chosen = await showTurnDurationDialog(
+          context,
+          title: step == null
+              ? 'Virada $turnNumber'
+              : 'Virada $turnNumber • ${step.label}',
+          initialSeconds: s.durationForTurn(turnNumber),
+          kind: kind,
+          stagePresets: _presetsFor(kind),
+        );
+        if (chosen == null) return;
+        try {
+          await timers.updateTurnDuration(s, turnNumber, chosen);
+        } catch (error) {
+          if (context.mounted) {
+            message(context, TimerController.describe(error));
+          }
+        }
+      }
+
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          24 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Tempos • Maca ${s.bed.toString().padLeft(2, "0")}',
+                style: theme.textTheme.titleLarge,
+              ),
+              Text(
+                client.name,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              if (running) ...[
+                const SizedBox(height: 18),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Virada atual (${s.turn}/${s.turns}) • Restam ${durationText(remaining)}',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        if (currentStep != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            currentStep.label,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: remaining > 60
+                                  ? () => adjustCurrent(
+                                      (remaining - deltaStep).clamp(60, 86399),
+                                    )
+                                  : null,
+                              icon: const Icon(Icons.remove_rounded, size: 18),
+                              label: Text('− $deltaLabel'),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: remaining < 86399
+                                  ? () => adjustCurrent(
+                                      (remaining + deltaStep).clamp(1, 86399),
+                                    )
+                                  : null,
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: Text('+ $deltaLabel'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () async {
+                                final chosen = await showTurnDurationDialog(
+                                  context,
+                                  title: 'Tempo restante da virada ${s.turn}',
+                                  initialSeconds: remaining,
+                                  kind: currentKind,
+                                  stagePresets: _presetsFor(currentKind),
+                                );
+                                if (chosen != null) {
+                                  await adjustCurrent(chosen);
+                                }
+                              },
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: const Text('Definir'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              if (!s.last) ...[
+                const SizedBox(height: 18),
+                Text(
+                  'Próximas viradas',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                for (var t = s.turn + 1; t <= s.turns; t++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: Icon(
+                          turnStageIcon(
+                            TurnStep.forTurn(t)?.stage ?? TurnStage.maca,
+                          ),
+                          color: scheme.primary,
+                        ),
+                        title: Text(
+                          '$t • ${TurnStep.forTurn(t)?.label ?? "Virada $t"}',
+                        ),
+                        trailing: Chip(
+                          label: Text(formatTurnDuration(s.durationForTurn(t))),
+                        ),
+                        onTap: () => editUpcoming(t),
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),

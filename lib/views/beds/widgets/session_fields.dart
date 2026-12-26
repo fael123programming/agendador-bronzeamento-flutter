@@ -19,6 +19,22 @@ IconData turnStageIcon(TurnStage stage) => switch (stage) {
   TurnStage.brucos => Icons.airline_seat_flat_outlined,
 };
 
+Future<int?> showTurnDurationDialog(
+  BuildContext context, {
+  required String title,
+  required int initialSeconds,
+  required TurnPresetKind kind,
+  List<TurnPreset> stagePresets = const [],
+}) => showDialog<int>(
+  context: context,
+  builder: (_) => _TurnDurationDialog(
+    title: title,
+    initialSeconds: initialSeconds,
+    kind: kind,
+    stagePresets: stagePresets,
+  ),
+);
+
 class SessionFields extends StatefulWidget {
   const SessionFields({
     super.key,
@@ -37,52 +53,127 @@ class SessionFields extends StatefulWidget {
 
 class _SessionFieldsState extends State<SessionFields> {
   static const int _customDuration = -1;
+  static const int _mixedDuration = -2;
 
   late int turns = widget.initial?.turnArounds ?? Session.defaultTurns;
-  late int selectedDuration;
-  late final List<TextEditingController> parts;
+  late List<int> turnDurations;
+  late int macaSelection;
+  late int chairSelection;
+  late final List<TextEditingController> macaParts;
+  late final List<TextEditingController> chairParts;
   // Mostre a precisão original dos valores antigos até que sejam corrigidos.
   late String price = _initialPrice(widget.initial?.price);
 
-  List<TurnPreset> get _presets => Get.isRegistered<TurnPresetController>()
-      ? Get.find<TurnPresetController>().presets.toList()
-      : const [];
+  List<TurnPreset> _presetsFor(TurnPresetKind kind) =>
+      Get.isRegistered<TurnPresetController>()
+          ? Get.find<TurnPresetController>().forKind(kind)
+          : const [];
 
   @override
   void initState() {
     super.initState();
-    final presets = _presets;
+    final macaPresets = _presetsFor(TurnPresetKind.maca);
+    final chairPresets = _presetsFor(TurnPresetKind.cadeira);
     final initial = widget.initial;
-    if (initial != null) {
-      parts = [
-        TextEditingController(text: initial.defaultHours.toString()),
-        TextEditingController(text: initial.defaultMins.toString()),
-        TextEditingController(text: initial.defaultSecs.toString()),
-      ];
-      selectedDuration = presets.any((p) => p.seconds == initial.seconds)
-          ? initial.seconds
-          : _customDuration;
-    } else if (presets.isNotEmpty) {
-      final first = presets.first;
-      parts = [
-        TextEditingController(text: first.hours.toString()),
-        TextEditingController(text: first.mins.toString()),
-        TextEditingController(text: first.secs.toString()),
-      ];
-      selectedDuration = first.seconds;
-    } else {
-      parts = [
+
+    final defaultMaca = initial?.macaSeconds ??
+        (macaPresets.any((p) => p.seconds == TurnPreset.defaultMacaDuration)
+            ? TurnPreset.defaultMacaDuration
+            : (macaPresets.isNotEmpty
+                  ? macaPresets.first.seconds
+                  : TurnPreset.defaultMacaDuration));
+    final defaultChair = initial != null && initial.turnArounds >= 3
+        ? initial.chairSeconds
+        : (chairPresets.any(
+                (p) => p.seconds == TurnPreset.defaultCadeiraDuration,
+              )
+              ? TurnPreset.defaultCadeiraDuration
+              : (chairPresets.isNotEmpty
+                    ? chairPresets.first.seconds
+                    : TurnPreset.defaultCadeiraDuration));
+
+    turnDurations = [
+      for (var t = 1; t <= Session.maxTurns; t++)
+        if (initial != null && t <= initial.turnArounds)
+          initial.durationForTurn(t)
+        else if (TurnStep.kindForTurn(t) == TurnPresetKind.cadeira)
+          defaultChair
+        else
+          defaultMaca,
+    ];
+
+    if (initial == null && macaPresets.isEmpty) {
+      macaParts = [
         TextEditingController(text: '0'),
         TextEditingController(text: ''),
         TextEditingController(text: '0'),
       ];
-      selectedDuration = _customDuration;
+      macaSelection = _customDuration;
+    } else {
+      macaParts = _controllersFor(defaultMaca);
+      macaSelection = _computeStageSelection(
+        TurnPresetKind.maca,
+        macaPresets,
+      );
     }
+
+    chairParts = _controllersFor(defaultChair);
+    chairSelection = _computeStageSelection(
+      TurnPresetKind.cadeira,
+      chairPresets,
+    );
+  }
+
+  static List<TextEditingController> _controllersFor(int seconds) => [
+    TextEditingController(text: (seconds ~/ 3600).toString()),
+    TextEditingController(text: ((seconds % 3600) ~/ 60).toString()),
+    TextEditingController(text: (seconds % 60).toString()),
+  ];
+
+  void _syncControllers(List<TextEditingController> ctrls, int seconds) {
+    ctrls[0].text = (seconds ~/ 3600).toString();
+    ctrls[1].text = ((seconds % 3600) ~/ 60).toString();
+    ctrls[2].text = (seconds % 60).toString();
+  }
+
+  int? _parseControllers(List<TextEditingController> ctrls) {
+    final h = int.tryParse(ctrls[0].text);
+    final m = int.tryParse(ctrls[1].text);
+    final s = int.tryParse(ctrls[2].text);
+    if (h == null || m == null || s == null) return null;
+    if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return null;
+    final total = h * 3600 + m * 60 + s;
+    return total > 0 ? total : null;
+  }
+
+  List<int> _turnIndicesFor(TurnPresetKind kind, {bool activeOnly = true}) {
+    final limit = activeOnly ? turns : Session.maxTurns;
+    return [
+      for (var t = 1; t <= limit; t++)
+        if (TurnStep.kindForTurn(t) == kind) t - 1,
+    ];
+  }
+
+  int _computeStageSelection(TurnPresetKind kind, List<TurnPreset> presets) {
+    final indices = _turnIndicesFor(kind);
+    final check = indices.isNotEmpty
+        ? indices
+        : _turnIndicesFor(kind, activeOnly: false);
+    if (check.isEmpty) {
+      return presets.isNotEmpty ? presets.first.seconds : _customDuration;
+    }
+    final unique = {for (final idx in check) turnDurations[idx]};
+    if (unique.length > 1) return _mixedDuration;
+    final single = unique.single;
+    return presets.any((p) => p.seconds == single) ? single : _customDuration;
   }
 
   @override
   void dispose() {
-    for (final c in parts) {
+    for (final c in macaParts) {
+      c.dispose();
+    }
+    for (final c in chairParts) {
       c.dispose();
     }
     super.dispose();
@@ -97,12 +188,24 @@ class _SessionFieldsState extends State<SessionFields> {
   Config? get value {
     final parsed = parsePrice(price);
     if (parsed == null) return null;
+    if (macaSelection == _customDuration && _parseControllers(macaParts) == null) {
+      return null;
+    }
+    if (turns >= 3 &&
+        chairSelection == _customDuration &&
+        _parseControllers(chairParts) == null) {
+      return null;
+    }
+    final activeDurations = turnDurations.take(turns).toList();
+    if (activeDurations.any((d) => d < 1 || d > 86399)) return null;
+    final primaryMaca = activeDurations.first;
     final config = Config(
-      defaultHours: int.tryParse(parts[0].text) ?? -1,
-      defaultMins: int.tryParse(parts[1].text) ?? -1,
-      defaultSecs: int.tryParse(parts[2].text) ?? -1,
+      defaultHours: primaryMaca ~/ 3600,
+      defaultMins: (primaryMaca % 3600) ~/ 60,
+      defaultSecs: primaryMaca % 60,
       turnArounds: turns,
       price: parsed,
+      turnDurations: List.unmodifiable(activeDurations),
     );
     return config.valid ? config : null;
   }
@@ -112,34 +215,199 @@ class _SessionFieldsState extends State<SessionFields> {
     widget.onChanged(value);
   }
 
-  void _selectDuration(int? choice) {
-    if (choice == null) return;
+  void _selectStageDuration(TurnPresetKind kind, int? choice) {
+    if (choice == null || choice == _mixedDuration) return;
+    final ctrls = kind == TurnPresetKind.maca ? macaParts : chairParts;
     update(() {
-      selectedDuration = choice;
-      if (choice != _customDuration) {
-        parts[0].text = (choice ~/ 3600).toString();
-        parts[1].text = ((choice % 3600) ~/ 60).toString();
-        parts[2].text = (choice % 60).toString();
+      if (kind == TurnPresetKind.maca) {
+        macaSelection = choice;
+      } else {
+        chairSelection = choice;
+      }
+      final allIndices = _turnIndicesFor(kind, activeOnly: false);
+      if (choice == _customDuration) {
+        final fallback =
+            _parseControllers(ctrls) ??
+            (allIndices.isNotEmpty
+                ? turnDurations[allIndices.first]
+                : (kind == TurnPresetKind.cadeira
+                      ? TurnPreset.defaultCadeiraDuration
+                      : TurnPreset.defaultMacaDuration));
+        _syncControllers(ctrls, fallback);
+        for (final idx in allIndices) {
+          turnDurations[idx] = fallback;
+        }
+      } else {
+        _syncControllers(ctrls, choice);
+        for (final idx in allIndices) {
+          turnDurations[idx] = choice;
+        }
       }
     });
   }
 
-  Widget _buildFields(BuildContext context, List<TurnPreset> rawPresets) {
-    final seenSeconds = <int>{};
-    final presets = [
-      for (final preset in rawPresets)
-        if (preset.valid && seenSeconds.add(preset.seconds)) preset,
+  void _onCustomChanged(TurnPresetKind kind) {
+    final ctrls = kind == TurnPresetKind.maca ? macaParts : chairParts;
+    final parsed = _parseControllers(ctrls);
+    update(() {
+      if (kind == TurnPresetKind.maca) {
+        macaSelection = _customDuration;
+      } else {
+        chairSelection = _customDuration;
+      }
+      if (parsed != null) {
+        for (final idx in _turnIndicesFor(kind, activeOnly: false)) {
+          turnDurations[idx] = parsed;
+        }
+      }
+    });
+  }
+
+  Future<void> _editSingleTurn(int turnNumber) async {
+    final step = TurnStep.forTurn(turnNumber);
+    final kind = TurnStep.kindForTurn(turnNumber);
+    final presets = _presetsFor(kind);
+    final chosen = await showTurnDurationDialog(
+      context,
+      title: step == null
+          ? 'Virada $turnNumber'
+          : 'Virada $turnNumber • ${step.label}',
+      initialSeconds: turnDurations[turnNumber - 1],
+      kind: kind,
+      stagePresets: presets,
+    );
+    if (!mounted || chosen == null) return;
+    update(() {
+      turnDurations[turnNumber - 1] = chosen;
+      final newSel = _computeStageSelection(kind, presets);
+      if (kind == TurnPresetKind.maca) {
+        macaSelection = newSel;
+        if (newSel != _mixedDuration) _syncControllers(macaParts, chosen);
+      } else {
+        chairSelection = newSel;
+        if (newSel != _mixedDuration) _syncControllers(chairParts, chosen);
+      }
+    });
+  }
+
+  List<TurnPreset> _dedupe(List<TurnPreset> raw) {
+    final seen = <int>{};
+    return [
+      for (final p in raw)
+        if (p.valid && seen.add(p.seconds)) p,
     ];
-    final theme = Theme.of(context);
-    final valid = value;
-    final hasPreset =
-        selectedDuration != _customDuration &&
-        presets.any((p) => p.seconds == selectedDuration);
-    final dropdownValue = hasPreset ? selectedDuration : _customDuration;
+  }
+
+  Widget _stageDropdown({
+    required BuildContext context,
+    required TurnPresetKind kind,
+    required String label,
+    required IconData icon,
+    required int selection,
+    required List<TurnPreset> presets,
+    required List<TextEditingController> ctrls,
+  }) {
+    final unique = {
+      for (final idx in _turnIndicesFor(kind)) turnDurations[idx],
+    };
+    final int dropdownValue;
+    if (unique.length > 1) {
+      dropdownValue = _mixedDuration;
+    } else if (selection == _customDuration) {
+      dropdownValue = _customDuration;
+    } else if (selection > 0 && presets.any((p) => p.seconds == selection)) {
+      dropdownValue = selection;
+    } else {
+      dropdownValue = _customDuration;
+    }
     final isCustom = dropdownValue == _customDuration;
     final dropdownKey = ValueKey(
-      '${dropdownValue}_${presets.map((p) => '${p.id}:${p.seconds}:${p.label}').join(',')}',
+      '${kind.dbValue}_${dropdownValue}_${presets.map((p) => '${p.id}:${p.seconds}:${p.label}').join(',')}',
     );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<int>(
+          key: dropdownKey,
+          isExpanded: true,
+          initialValue: dropdownValue,
+          decoration: InputDecoration(
+            prefixIcon: Icon(icon),
+            labelText: label,
+          ),
+          items: [
+            if (dropdownValue == _mixedDuration)
+              const DropdownMenuItem<int>(
+                value: _mixedDuration,
+                child: Text('Personalizado por virada'),
+              ),
+            for (final preset in presets)
+              DropdownMenuItem<int>(
+                value: preset.seconds,
+                child: Text(
+                  preset.displayName,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            const DropdownMenuItem<int>(
+              value: _customDuration,
+              child: Text('Outro tempo (definir na hora)'),
+            ),
+          ],
+          onChanged: (choice) => _selectStageDuration(kind, choice),
+        ),
+        if (isCustom) ...[
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (i, unit) in const ['Horas', 'Min', 'Seg'].indexed) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: TextFormField(
+                    controller: ctrls[i],
+                    selectAllOnFocus: true,
+                    textInputAction: TextInputAction.next,
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(2),
+                    ],
+                    decoration: InputDecoration(labelText: unit),
+                    onChanged: (_) => _onCustomChanged(kind),
+                    validator: (s) {
+                      final n = int.tryParse(s ?? '');
+                      final max = i == 0 ? 23 : 59;
+                      if (n == null || n > max) return '0 a $max';
+                      if (i == 0 &&
+                          ctrls.every((p) => int.tryParse(p.text) == 0)) {
+                        return 'Tempo zero';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFields(BuildContext context, List<TurnPreset> allPresets) {
+    final theme = Theme.of(context);
+    final macaPresets = _dedupe(
+      allPresets.where((p) => p.kind == TurnPresetKind.maca).toList()
+        ..sort((a, b) => b.seconds.compareTo(a.seconds)),
+    );
+    final chairPresets = _dedupe(
+      allPresets.where((p) => p.kind == TurnPresetKind.cadeira).toList()
+        ..sort((a, b) => b.seconds.compareTo(a.seconds)),
+    );
+    final valid = value;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -157,16 +425,28 @@ class _SessionFieldsState extends State<SessionFields> {
               ButtonSegment(value: i, label: Text('$i')),
           ],
           selected: {turns},
-          onSelectionChanged: (choice) => update(() => turns = choice.single),
+          onSelectionChanged: (choice) => update(() {
+            turns = choice.single;
+            if (macaSelection != _customDuration) {
+              macaSelection = _computeStageSelection(
+                TurnPresetKind.maca,
+                macaPresets,
+              );
+            }
+            if (turns >= 3 && chairSelection != _customDuration) {
+              chairSelection = _computeStageSelection(
+                TurnPresetKind.cadeira,
+                chairPresets,
+              );
+            }
+          }),
         ),
-        const SizedBox(height: 12),
-        _TurnFlowSummary(turns: turns),
-        const SizedBox(height: 24),
+        const SizedBox(height: 22),
         Row(
           children: [
             Expanded(
               child: Text(
-                'Duração de cada virada',
+                'Duração das viradas',
                 style: theme.textTheme.titleMedium,
               ),
             ),
@@ -179,66 +459,33 @@ class _SessionFieldsState extends State<SessionFields> {
           ],
         ),
         const SizedBox(height: 10),
-        DropdownButtonFormField<int>(
-          key: dropdownKey,
-          isExpanded: true,
-          initialValue: dropdownValue,
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.timer_outlined),
-            labelText: 'Tempo por virada',
-          ),
-          items: [
-            for (final preset in presets)
-              DropdownMenuItem<int>(
-                value: preset.seconds,
-                child: Text(
-                  preset.displayName,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            const DropdownMenuItem<int>(
-              value: _customDuration,
-              child: Text('Outro tempo (definir na hora)'),
-            ),
-          ],
-          onChanged: _selectDuration,
+        _stageDropdown(
+          context: context,
+          kind: TurnPresetKind.maca,
+          label: turns >= 3 ? 'Tempo da Maca' : 'Tempo por virada',
+          icon: Icons.bed_outlined,
+          selection: macaSelection,
+          presets: macaPresets,
+          ctrls: macaParts,
         ),
-        if (isCustom) ...[
+        if (turns >= 3) ...[
           const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (i, label) in const ['Horas', 'Min', 'Seg'].indexed) ...[
-                if (i > 0) const SizedBox(width: 10),
-                Expanded(
-                  child: TextFormField(
-                    controller: parts[i],
-                    selectAllOnFocus: true,
-                    textInputAction: TextInputAction.next,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(2),
-                    ],
-                    decoration: InputDecoration(labelText: label),
-                    onChanged: (_) => update(() {}),
-                    validator: (s) {
-                      final n = int.tryParse(s ?? '');
-                      final max = i == 0 ? 23 : 59;
-                      if (n == null || n > max) return '0 a $max';
-                      if (i == 0 &&
-                          parts.every((p) => int.tryParse(p.text) == 0)) {
-                        return 'Tempo zero';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ],
+          _stageDropdown(
+            context: context,
+            kind: TurnPresetKind.cadeira,
+            label: 'Tempo da Cadeira',
+            icon: Icons.chair_alt_outlined,
+            selection: chairSelection,
+            presets: chairPresets,
+            ctrls: chairParts,
           ),
         ],
+        const SizedBox(height: 16),
+        _TurnScheduleList(
+          turns: turns,
+          durations: turnDurations,
+          onTapTurn: _editSingleTurn,
+        ),
         const SizedBox(height: 24),
         TextFormField(
           initialValue: price,
@@ -264,7 +511,7 @@ class _SessionFieldsState extends State<SessionFields> {
               ),
               title: const Text('Tempo total previsto'),
               subtitle: Text(
-                '${durationText(valid.seconds * turns)}  ($turns× ${formatTurnDuration(valid.seconds)})',
+                '${durationText(valid.totalPlannedSeconds)}  (${valid.uniformDuration ? '$turns× ${formatTurnDuration(valid.seconds)}' : '$turns viradas'})',
                 style: theme.textTheme.titleMedium,
               ),
             ),
@@ -283,25 +530,24 @@ class _SessionFieldsState extends State<SessionFields> {
   }
 }
 
-class _TurnFlowSummary extends StatelessWidget {
-  const _TurnFlowSummary({required this.turns});
+class _TurnScheduleList extends StatelessWidget {
+  const _TurnScheduleList({
+    required this.turns,
+    required this.durations,
+    required this.onTapTurn,
+  });
+
   final int turns;
+  final List<int> durations;
+  final ValueChanged<int> onTapTurn;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final steps = TurnStep.standard.take(turns).toList();
-    final groups = <(TurnStage, List<TurnStep>)>[];
-    for (final step in steps) {
-      if (groups.isNotEmpty && groups.last.$1 == step.stage) {
-        groups.last.$2.add(step);
-      } else {
-        groups.add((step.stage, [step]));
-      }
-    }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
       decoration: BoxDecoration(
         color: scheme.secondaryContainer.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(16),
@@ -310,55 +556,227 @@ class _TurnFlowSummary extends StatelessWidget {
         ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            turns == Session.defaultTurns
-                ? 'Sequência completa (6 viradas)'
-                : 'Sequência das viradas',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: scheme.primary,
-              fontWeight: FontWeight.w600,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  turns == Session.defaultTurns
+                      ? 'Sequência completa (6 viradas)'
+                      : 'Sequência das viradas',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                'Toque para alterar',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          for (final (index, group) in groups.indexed) ...[
-            if (index > 0) const SizedBox(height: 6),
+          const SizedBox(height: 6),
+          for (final step in steps)
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => onTapTurn(step.number),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                child: Row(
+                  children: [
+                    Icon(
+                      turnStageIcon(step.stage),
+                      size: 18,
+                      color: scheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${step.number} • ${step.label}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: scheme.outlineVariant),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            formatTurnDuration(durations[step.number - 1]),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 13,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TurnDurationDialog extends StatefulWidget {
+  const _TurnDurationDialog({
+    required this.title,
+    required this.initialSeconds,
+    required this.kind,
+    required this.stagePresets,
+  });
+
+  final String title;
+  final int initialSeconds;
+  final TurnPresetKind kind;
+  final List<TurnPreset> stagePresets;
+
+  @override
+  State<_TurnDurationDialog> createState() => _TurnDurationDialogState();
+}
+
+class _TurnDurationDialogState extends State<_TurnDurationDialog> {
+  final form = GlobalKey<FormState>();
+  late final List<TextEditingController> parts = [
+    TextEditingController(text: (widget.initialSeconds ~/ 3600).toString()),
+    TextEditingController(
+      text: ((widget.initialSeconds % 3600) ~/ 60).toString(),
+    ),
+    TextEditingController(text: (widget.initialSeconds % 60).toString()),
+  ];
+
+  @override
+  void dispose() {
+    for (final c in parts) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _applyPreset(int seconds) {
+    setState(() {
+      parts[0].text = (seconds ~/ 3600).toString();
+      parts[1].text = ((seconds % 3600) ~/ 60).toString();
+      parts[2].text = (seconds % 60).toString();
+    });
+  }
+
+  int? get _parsed {
+    final h = int.tryParse(parts[0].text);
+    final m = int.tryParse(parts[1].text);
+    final s = int.tryParse(parts[2].text);
+    if (h == null || m == null || s == null) return null;
+    if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) return null;
+    final total = h * 3600 + m * 60 + s;
+    return total > 0 ? total : null;
+  }
+
+  void _confirm() {
+    if (!form.currentState!.validate()) return;
+    final value = _parsed;
+    if (value != null) Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _parsed;
+    final presetSeconds = widget.stagePresets.isNotEmpty
+        ? widget.stagePresets.map((p) => p.seconds).toList()
+        : (widget.kind == TurnPresetKind.cadeira
+              ? TurnPreset.defaultCadeiraSeconds
+              : TurnPreset.defaultMacaSeconds);
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.title),
+      content: Form(
+        key: form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final secs in presetSeconds)
+                  ChoiceChip(
+                    label: Text(formatTurnDuration(secs)),
+                    selected: current == secs,
+                    onSelected: (_) => _applyPreset(secs),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  turnStageIcon(group.$1),
-                  size: 18,
-                  color: scheme.onSecondaryContainer,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurface,
-                      ),
-                      children: [
-                        TextSpan(
-                          text: group.$2.length == 1
-                              ? '${group.$2.first.number} • ${group.$1.description}: '
-                              : '${group.$2.first.number}–${group.$2.last.number} • ${group.$1.description}: ',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        TextSpan(
-                          text: group.$2.map((s) => s.side).join(' → '),
-                          style: TextStyle(color: scheme.onSurfaceVariant),
-                        ),
+                for (final (i, label) in const ['Horas', 'Min', 'Seg'].indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: parts[i],
+                      selectAllOnFocus: true,
+                      textInputAction: i == 2
+                          ? TextInputAction.done
+                          : TextInputAction.next,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(2),
                       ],
+                      decoration: InputDecoration(labelText: label),
+                      onChanged: (_) => setState(() {}),
+                      onFieldSubmitted: (_) => _confirm(),
+                      validator: (s) {
+                        final n = int.tryParse(s ?? '');
+                        final max = i == 0 ? 23 : 59;
+                        if (n == null || n > max) return '0 a $max';
+                        if (i == 0 &&
+                            parts.every((p) => int.tryParse(p.text) == 0)) {
+                          return 'Tempo zero';
+                        }
+                        return null;
+                      },
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ],
-        ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Voltar'),
+        ),
+        FilledButton(onPressed: _confirm, child: const Text('Aplicar')),
+      ],
     );
   }
 }

@@ -46,11 +46,68 @@ object BedTurnFormatting {
 
     fun stepLabel(turn: Int): String? = steps.getOrNull(turn - 1)
 
+    fun stageKind(turn: Int): String = if (turn == 3 || turn == 4) "cadeira" else "maca"
+
+    fun defaultPresets(kind: String): List<Int> =
+        if (kind == "cadeira") listOf(600, 720) else listOf(900, 1200, 1500)
+
+    fun formatDuration(seconds: Int): String {
+        val hours = seconds / 3600
+        val mins = (seconds % 3600) / 60
+        val secs = seconds % 60
+        val parts = buildList {
+            if (hours > 0) add("${hours}h")
+            if (mins > 0) add("$mins min")
+            if (secs > 0) add("$secs s")
+        }
+        return if (parts.isEmpty()) "0 s" else parts.joinToString(" ")
+    }
+
+    fun formatCompactDuration(seconds: Int): String {
+        val hours = seconds / 3600
+        val mins = (seconds % 3600) / 60
+        val secs = seconds % 60
+        return when {
+            hours > 0 && mins == 0 && secs == 0 -> "${hours}h"
+            hours > 0 && secs == 0 -> "${hours}h${mins.toString().padLeftZero()}"
+            hours == 0 && mins > 0 && secs == 0 -> "${mins}m"
+            hours == 0 && mins > 0 -> "${mins}m${secs.toString().padLeftZero()}s"
+            hours == 0 && mins == 0 -> "${secs}s"
+            else -> "${hours}h${mins}m${secs}s"
+        }
+    }
+
+    private fun String.padLeftZero(): String = if (length < 2) "0$this" else this
+
+    fun stepDuration(
+        currentSeconds: Int,
+        stagePresets: List<Int>,
+        kind: String,
+        direction: Int,
+    ): Int {
+        val sorted = stagePresets.filter { it in 1..86399 }.distinct().sorted()
+        val fallback = if (kind == "cadeira") 120 else 300
+        if (direction > 0) {
+            for (value in sorted) {
+                if (value > currentSeconds) return value
+            }
+            return (currentSeconds + fallback).coerceIn(1, 86399)
+        }
+        for (value in sorted.asReversed()) {
+            if (value < currentSeconds) return value
+        }
+        if (currentSeconds > 60) {
+            return (currentSeconds - fallback).coerceIn(60, 86399)
+        }
+        return (currentSeconds - 10).coerceIn(1, 86399)
+    }
+
     fun formatAlert(
         bed: Int,
         turn: Int,
         turns: Int,
         clientName: String?,
+        nextSeconds: Int? = null,
     ): Pair<String, String> {
         val cleanName = clientName?.trim()?.takeIf { it.isNotEmpty() }
         val isLast = turn == turns
@@ -61,6 +118,11 @@ object BedTurnFormatting {
             "Maca $bed • $status"
         }
         val next = if (isLast) null else stepLabel(turn + 1)
+        val durationSuffix = if (!isLast && nextSeconds != null) {
+            " (${formatDuration(nextSeconds)})"
+        } else {
+            ""
+        }
         val body = when {
             isLast -> if (cleanName != null) {
                 "Fim do bronze ($turn/$turns) — Todas as viradas concluídas."
@@ -68,9 +130,9 @@ object BedTurnFormatting {
                 "Virada $turn de $turns concluída."
             }
             next != null -> if (cleanName != null) {
-                "Hora de virar ($turn/$turns) — Próxima: $next"
+                "Hora de virar ($turn/$turns) — Próxima: $next$durationSuffix"
             } else {
-                "Virada $turn de $turns concluída — Próxima: $next"
+                "Virada $turn de $turns concluída — Próxima: $next$durationSuffix"
             }
             else -> if (cleanName != null) {
                 "Hora de virar ($turn/$turns)."
@@ -79,6 +141,53 @@ object BedTurnFormatting {
             }
         }
         return title to body
+    }
+
+    fun buildAlarm(
+        id: Int,
+        at: Long,
+        payload: String,
+        bed: Int,
+        turn: Int,
+        turns: Int,
+        clientName: String?,
+        nextSeconds: Int?,
+        nextStagePresets: List<Int>?,
+    ): BedAlarm {
+        val isLast = turn == turns
+        val action = if (isLast) "finish" else "next"
+        val (title, body) = formatAlert(bed, turn, turns, clientName, nextSeconds)
+        val map = mutableMapOf<String, Any?>(
+            "id" to id,
+            "at" to at,
+            "payload" to payload,
+            "title" to title,
+            "body" to body,
+            "action" to action,
+            "label" to if (isLast) {
+                "Salvar bronze"
+            } else if (nextSeconds != null) {
+                "Iniciar ${formatCompactDuration(nextSeconds)}"
+            } else {
+                "Próxima virada"
+            },
+        )
+        if (!isLast && nextSeconds != null) {
+            val nextKind = stageKind(turn + 1)
+            val presets = nextStagePresets ?: defaultPresets(nextKind)
+            val shorter = stepDuration(nextSeconds, presets, nextKind, -1)
+            val longer = stepDuration(nextSeconds, presets, nextKind, 1)
+            map["nextSeconds"] = nextSeconds
+            if (shorter < nextSeconds) {
+                map["shorterSeconds"] = shorter
+                map["shorterLabel"] = "− ${formatCompactDuration(shorter)}"
+            }
+            if (longer > nextSeconds) {
+                map["longerSeconds"] = longer
+                map["longerLabel"] = "+ ${formatCompactDuration(longer)}"
+            }
+        }
+        return BedAlarm(JSONObject(map))
     }
 
     fun formatClock24h(millis: Long): String =
@@ -236,6 +345,11 @@ class BedAlarm(val data: JSONObject) {
     val body = data.get("body") as String
     val action = data.get("action") as String
     val label = data.get("label") as String
+    val nextSeconds: Int? = data.optInt("nextSeconds", 0).takeIf { it in 1..86399 }
+    val shorterSeconds: Int? = data.optInt("shorterSeconds", 0).takeIf { it in 1..86399 }
+    val longerSeconds: Int? = data.optInt("longerSeconds", 0).takeIf { it in 1..86399 }
+    val shorterLabel: String? = data.optString("shorterLabel", "").trim().takeIf { it.isNotEmpty() }
+    val longerLabel: String? = data.optString("longerLabel", "").trim().takeIf { it.isNotEmpty() }
 
     init {
         // Mesmo contrato de Session.alarmId e Session.payload. Um registro
@@ -258,6 +372,8 @@ class BedAlarm(val data: JSONObject) {
     companion object {
         const val MAX_TURNS = 6
         const val ACTION_CONFIRM_ALARM = "com.example.agendador_bronzeamento.CONFIRM_ALARM"
+        const val ACTION_ADJUST_SHORTER = "com.example.agendador_bronzeamento.ADJUST_NEXT_SHORTER"
+        const val ACTION_ADJUST_LONGER = "com.example.agendador_bronzeamento.ADJUST_NEXT_LONGER"
         const val EXTRA_ALARM_ID = "alarmId"
         const val EXTRA_PAYLOAD = "payload"
         const val EXTRA_ACTION = "actionId"
@@ -284,6 +400,22 @@ class BedAlarm(val data: JSONObject) {
     fun confirmInBackground(context: Context): PendingIntent {
         val intent = Intent(context, BedAlarmActionReceiver::class.java).apply {
             action = ACTION_CONFIRM_ALARM
+            putExtra(EXTRA_ALARM_ID, id)
+            putExtra(EXTRA_PAYLOAD, payload)
+            putExtra(EXTRA_ACTION, this@BedAlarm.action)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            id,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    // Ajusta o tempo da próxima virada direto pela notificação sem desbloquear.
+    fun adjustNextInBackground(context: Context, longer: Boolean): PendingIntent {
+        val intent = Intent(context, BedAlarmActionReceiver::class.java).apply {
+            action = if (longer) ACTION_ADJUST_LONGER else ACTION_ADJUST_SHORTER
             putExtra(EXTRA_ALARM_ID, id)
             putExtra(EXTRA_PAYLOAD, payload)
             putExtra(EXTRA_ACTION, this@BedAlarm.action)
@@ -392,8 +524,33 @@ class BedAlarms(private val context: Context) {
     }
 
     fun schedule(alarm: BedAlarm) {
+        val service = BedAlarmService.current
+        if (alarm.at <= System.currentTimeMillis() &&
+            service?.ringing?.contains(alarm.id) == true
+        ) {
+            updateInPlace(alarm)
+            return
+        }
         update(alarm.id, alarm.data.toString()) { arm(alarm) }
-        BedAlarmService.current?.refreshOnMain()
+        service?.refreshOnMain()
+    }
+
+    fun updateInPlace(alarm: BedAlarm) {
+        val key = alarm.id.toString()
+        if (!store.contains(key)) return
+        check(store.edit().putString(key, alarm.data.toString()).commit())
+        val service = BedAlarmService.current
+        if (service != null) {
+            service.refreshOnMain()
+        } else {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager.areNotificationsEnabled()) {
+                manager.notify(
+                    alarm.id,
+                    BedAlarmService.buildNotification(context, alarm, silent = true),
+                )
+            }
+        }
     }
 
     fun arm(alarm: BedAlarm) {

@@ -16,6 +16,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 class FakeAlerts implements RepeatingAlerts {
   final scheduled = <int, Session>{};
   final clientNames = <int, String?>{};
+  final stagePresets = <int, List<int>?>{};
   bool denied = false, fail = false;
   int calls = 0;
   bool failPending = false;
@@ -29,11 +30,16 @@ class FakeAlerts implements RepeatingAlerts {
   }
 
   @override
-  Future<void> schedule(Session session, {String? clientName}) async {
+  Future<void> schedule(
+    Session session, {
+    String? clientName,
+    List<int>? nextStagePresets,
+  }) async {
     calls++;
     if (session.alarmId == failScheduleId) throw StateError('Alarme inválido');
     scheduled[session.alarmId] = session;
     clientNames[session.alarmId] = clientName;
+    stagePresets[session.alarmId] = nextStagePresets;
     silent.remove(session.alarmId);
     if (fail) throw StateError('Falha de agendamento');
   }
@@ -53,17 +59,20 @@ class FakeAlerts implements RepeatingAlerts {
     if (id == failCancelId) throw StateError('Erro ao cancelar');
     scheduled.remove(id);
     clientNames.remove(id);
+    stagePresets.remove(id);
     if (failAfterCancel) throw StateError('Falha após remover o aviso');
   }
 }
 
-Config defaults({int turns = 2, int seconds = 10}) => Config(
-  defaultHours: 0,
-  defaultMins: 0,
-  defaultSecs: seconds,
-  turnArounds: turns,
-  price: Decimal.parse('59.90'),
-);
+Config defaults({int turns = 2, int seconds = 10, List<int>? turnDurations}) =>
+    Config(
+      defaultHours: seconds ~/ 3600,
+      defaultMins: (seconds % 3600) ~/ 60,
+      defaultSecs: seconds % 60,
+      turnArounds: turns,
+      price: Decimal.parse('59.90'),
+      turnDurations: turnDurations,
+    );
 
 Client newClient(String name) =>
     Client.toSave(name: name, phoneNumber: '(11) 91234-5678');

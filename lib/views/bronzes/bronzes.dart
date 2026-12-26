@@ -1,5 +1,6 @@
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
@@ -24,7 +25,7 @@ class Report {
 
   int get turns => items.fold(0, (n, b) => n + b.turnArounds);
   int get plannedSeconds =>
-      items.fold(0, (n, b) => n + b.totalSecs * b.turnArounds);
+      items.fold(0, (n, b) => n + b.sessionTotalSeconds);
   Decimal get income => items.fold(Decimal.zero, (n, b) => n + b.price);
 }
 
@@ -154,7 +155,9 @@ class _BronzesState extends State<Bronzes> {
                             runSpacing: 8,
                             children: [
                               Text(
-                                '${b.turnArounds} × ${durationText(b.totalSecs)}',
+                                b.hasVaryingTurns
+                                    ? '${b.turnArounds} viradas • ${durationText(b.sessionTotalSeconds)}'
+                                    : '${b.turnArounds} × ${durationText(b.totalSecs)}',
                               ),
                               Text(
                                 money(b.price),
@@ -162,6 +165,20 @@ class _BronzesState extends State<Bronzes> {
                               ),
                             ],
                           ),
+                          if (b.hasVaryingTurns) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              b.turnDurations!
+                                  .map(formatCompactTurnDuration)
+                                  .join(' · '),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

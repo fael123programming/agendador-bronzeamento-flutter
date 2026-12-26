@@ -1,3 +1,4 @@
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -88,7 +89,11 @@ class AlarmSoundCatalog {
 
 abstract interface class Alerts {
   Future<void> check({required bool request});
-  Future<void> schedule(Session session, {String? clientName});
+  Future<void> schedule(
+    Session session, {
+    String? clientName,
+    List<int>? nextStagePresets,
+  });
   Future<void> cancel(int id);
   Future<Map<int, String?>> pending();
 }
@@ -235,15 +240,19 @@ class NotificationService implements RepeatingAlerts {
         ? 'Maca ${session.bed} • $cleanName'
         : 'Maca ${session.bed} • $status';
     final next = session.nextStep;
+    final nextSeconds = session.nextTurnSeconds;
     final String body;
     if (session.last) {
       body = hasName
           ? 'Fim do bronze (${session.turn}/${session.turns}) — Todas as viradas concluídas.'
           : 'Virada ${session.turn} de ${session.turns} concluída.';
     } else if (next != null) {
+      final durationSuffix = nextSeconds != null
+          ? ' (${formatTurnDuration(nextSeconds)})'
+          : '';
       body = hasName
-          ? 'Hora de virar (${session.turn}/${session.turns}) — Próxima: ${next.label}'
-          : 'Virada ${session.turn} de ${session.turns} concluída — Próxima: ${next.label}';
+          ? 'Hora de virar (${session.turn}/${session.turns}) — Próxima: ${next.label}$durationSuffix'
+          : 'Virada ${session.turn} de ${session.turns} concluída — Próxima: ${next.label}$durationSuffix';
     } else {
       body = hasName
           ? 'Hora de virar (${session.turn}/${session.turns}).'
@@ -253,12 +262,53 @@ class NotificationService implements RepeatingAlerts {
   }
 
   @override
-  Future<void> schedule(Session session, {String? clientName}) async {
+  Future<void> schedule(
+    Session session, {
+    String? clientName,
+    List<int>? nextStagePresets,
+  }) async {
     final content = formatAlert(session, clientName: clientName);
     final title = content.title;
     final body = content.body;
     final end = session.deadline!.toUtc();
     if (_android != null) {
+      String label = session.actionLabel;
+      int? nextSeconds;
+      int? shorterSeconds;
+      int? longerSeconds;
+      String? shorterLabel;
+      String? longerLabel;
+      if (!session.last) {
+        final plannedNext = session.nextTurnSeconds ?? session.seconds;
+        nextSeconds = plannedNext;
+        label = 'Iniciar ${formatCompactTurnDuration(plannedNext)}';
+        final nextKind = session.nextStep?.presetKind ?? TurnPresetKind.maca;
+        final stagePresets =
+            nextStagePresets ??
+            (nextKind == TurnPresetKind.cadeira
+                ? TurnPreset.defaultCadeiraSeconds
+                : TurnPreset.defaultMacaSeconds);
+        final shorter = stepTurnDuration(
+          currentSeconds: plannedNext,
+          stagePresets: stagePresets,
+          kind: nextKind,
+          direction: -1,
+        );
+        final longer = stepTurnDuration(
+          currentSeconds: plannedNext,
+          stagePresets: stagePresets,
+          kind: nextKind,
+          direction: 1,
+        );
+        if (shorter < plannedNext) {
+          shorterSeconds = shorter;
+          shorterLabel = '− ${formatCompactTurnDuration(shorter)}';
+        }
+        if (longer > plannedNext) {
+          longerSeconds = longer;
+          longerLabel = '+ ${formatCompactTurnDuration(longer)}';
+        }
+      }
       await _alarms.invokeMethod<void>('schedule', {
         'id': session.alarmId,
         'at': (end.microsecondsSinceEpoch + 999) ~/ 1000,
@@ -266,7 +316,12 @@ class NotificationService implements RepeatingAlerts {
         'title': title,
         'body': body,
         'action': session.action,
-        'label': session.actionLabel,
+        'label': label,
+        if (nextSeconds != null) 'nextSeconds': nextSeconds,
+        if (shorterSeconds != null) 'shorterSeconds': shorterSeconds,
+        if (longerSeconds != null) 'longerSeconds': longerSeconds,
+        if (shorterLabel != null) 'shorterLabel': shorterLabel,
+        if (longerLabel != null) 'longerLabel': longerLabel,
       });
       // O plugin também apaga o aviso visível com esse ID. Só o use na
       // migração e mantenha o agendamento antigo se o Android rejeitar o novo.

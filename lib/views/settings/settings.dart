@@ -168,19 +168,32 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
           children: [
             Obx(() {
               final config = Get.find<ConfigController>().current.value!;
+              final summary = config.uniformDuration
+                  ? '${config.turnArounds} × ${durationText(config.seconds)}'
+                  : '${config.turnArounds} viradas (${durationText(config.totalPlannedSeconds)})';
               return option(
                 Icons.tune_rounded,
                 'Valores padrão',
-                '${config.turnArounds} × ${durationText(config.seconds)}  •  ${money(config.price)}',
+                '$summary  •  ${money(config.price)}',
                 () => openPage(context, const DefaultValues()),
               );
             }),
             if (Get.isRegistered<TurnPresetController>())
               Obx(() {
-                final presets = Get.find<TurnPresetController>().presets;
-                final detail = presets.isEmpty
+                final controller = Get.find<TurnPresetController>();
+                final maca = controller.forKind(TurnPresetKind.maca);
+                final chair = controller.forKind(TurnPresetKind.cadeira);
+                String formatList(List<TurnPreset> items) => items
+                    .take(3)
+                    .map((p) => formatCompactTurnDuration(p.seconds))
+                    .join(', ');
+                final parts = [
+                  if (maca.isNotEmpty) 'Maca: ${formatList(maca)}',
+                  if (chair.isNotEmpty) 'Cadeira: ${formatList(chair)}',
+                ];
+                final detail = parts.isEmpty
                     ? 'Nenhuma opção cadastrada'
-                    : '${presets.take(4).map((p) => p.formattedDuration).join(', ')}${presets.length > 4 ? '…' : ''}';
+                    : parts.join('  •  ');
                 return option(
                   Icons.timer_outlined,
                   'Opções de virada',

@@ -1,6 +1,5 @@
 import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exception.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
-import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +8,15 @@ import 'package:get/get.dart';
 class TurnPresetsPage extends StatelessWidget {
   const TurnPresetsPage({super.key});
 
-  Future<void> _openEditor(BuildContext context, {TurnPreset? preset}) async {
+  Future<void> _openEditor(
+    BuildContext context, {
+    TurnPreset? preset,
+    TurnPresetKind initialKind = TurnPresetKind.maca,
+  }) async {
     final saved = await showDialog<TurnPreset>(
       context: context,
-      builder: (_) => _TurnPresetDialog(preset: preset),
+      builder: (_) =>
+          _TurnPresetDialog(preset: preset, initialKind: initialKind),
     );
     if (saved != null && context.mounted) {
       message(
@@ -27,8 +31,8 @@ class TurnPresetsPage extends StatelessWidget {
   Future<void> _delete(BuildContext context, TurnPreset preset) async {
     final accepted = await confirm(
       context,
-      'Excluir ${preset.formattedDuration}?',
-      'Esta opção deixará de aparecer na lista rápida ao iniciar uma maca.',
+      'Excluir ${preset.formattedDuration} (${preset.kind.label})?',
+      'Esta opção deixará de aparecer na lista rápida de ${preset.kind.label.toLowerCase()}.',
       'Excluir',
       destructive: true,
     );
@@ -47,80 +51,132 @@ class TurnPresetsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = Get.find<TurnPresetController>();
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    Widget section(
+      TurnPresetKind kind,
+      String title,
+      String subtitle,
+      IconData icon,
+      List<TurnPreset> items,
+    ) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: theme.textTheme.titleMedium),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _openEditor(context, initialKind: kind),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Adicionar'),
+              ),
+            ],
+          ),
+        ),
+        if (items.isEmpty)
+          Card(
+            child: ListTile(
+              title: Text(
+                'Nenhuma opção para ${kind.label.toLowerCase()}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              trailing: TextButton(
+                onPressed: () => _openEditor(context, initialKind: kind),
+                child: const Text('Cadastrar'),
+              ),
+            ),
+          )
+        else
+          for (final preset in items)
+            Padding(
+              key: ValueKey(preset.id),
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+                  leading: CircleAvatar(
+                    backgroundColor: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    child: Icon(icon),
+                  ),
+                  title: Text(
+                    preset.displayName,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  subtitle: Text(durationText(preset.seconds)),
+                  trailing: IconButton(
+                    tooltip:
+                        'Excluir ${preset.formattedDuration} (${kind.label})',
+                    onPressed: () => _delete(context, preset),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                  onTap: () => _openEditor(context, preset: preset),
+                ),
+              ),
+            ),
+      ],
+    );
+
     return Scaffold(
       appBar: AppBar(title: const Text('Opções de virada')),
-      floatingActionButton: Obx(
-        () => controller.presets.isEmpty
-            ? const SizedBox.shrink()
-            : FloatingActionButton.extended(
-                heroTag: 'turn_presets',
-                onPressed: () => _openEditor(context),
-                icon: const Icon(Icons.add),
-                label: const Text('Nova opção'),
-              ),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'turn_presets',
+        onPressed: () => _openEditor(context),
+        icon: const Icon(Icons.add),
+        label: const Text('Nova opção'),
       ),
       body: Content(
         width: 540,
         child: Obx(() {
-          final items = controller.presets.toList();
-          if (items.isEmpty) {
-            return ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                EmptyView(
-                  Icons.timer_outlined,
-                  'Nenhuma opção cadastrada',
-                  'Cadastre tempos como 30 min ou 25 min para selecionar rapidamente ao iniciar uma maca.',
-                  action: FilledButton.icon(
-                    onPressed: () => _openEditor(context),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Nova opção'),
-                  ),
-                ),
-              ],
-            );
-          }
+          final macaItems = controller.forKind(TurnPresetKind.maca);
+          final chairItems = controller.forKind(TurnPresetKind.cadeira);
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
                 child: Text(
-                  'Cadastre os tempos de virada mais usados no estúdio (ex.: 30 min, 25 min, 20 min). Eles aparecem no menu ao iniciar uma maca.',
+                  'Cadastre os tempos usados para Maca (ex.: 15, 20 e 25 min) e Cadeira (ex.: 10 e 12 min). Eles também aparecem para ajuste rápido na tela bloqueada.',
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
               ),
-              for (final preset in items)
-                Padding(
-                  key: ValueKey(preset.id),
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-                      leading: CircleAvatar(
-                        backgroundColor: theme.colorScheme.primaryContainer,
-                        foregroundColor: theme.colorScheme.onPrimaryContainer,
-                        child: const Icon(Icons.timer_outlined),
-                      ),
-                      title: Text(
-                        preset.displayName,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                      subtitle: Text(
-                        '${durationText(preset.seconds)}  •  ${Session.defaultTurns} viradas: ${durationText(preset.seconds * Session.defaultTurns)}',
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Excluir ${preset.formattedDuration}',
-                        onPressed: () => _delete(context, preset),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                      onTap: () => _openEditor(context, preset: preset),
-                    ),
-                  ),
-                ),
+              section(
+                TurnPresetKind.maca,
+                'Maca',
+                'Viradas 1–2 (deitada) e 5–6 (de bruços)',
+                Icons.bed_outlined,
+                macaItems,
+              ),
+              const SizedBox(height: 16),
+              section(
+                TurnPresetKind.cadeira,
+                'Cadeira',
+                'Viradas 3–4 (sentada)',
+                Icons.chair_alt_outlined,
+                chairItems,
+              ),
             ],
           );
         }),
@@ -130,8 +186,9 @@ class TurnPresetsPage extends StatelessWidget {
 }
 
 class _TurnPresetDialog extends StatefulWidget {
-  const _TurnPresetDialog({this.preset});
+  const _TurnPresetDialog({this.preset, required this.initialKind});
   final TurnPreset? preset;
+  final TurnPresetKind initialKind;
 
   @override
   State<_TurnPresetDialog> createState() => _TurnPresetDialogState();
@@ -139,6 +196,7 @@ class _TurnPresetDialog extends StatefulWidget {
 
 class _TurnPresetDialogState extends State<_TurnPresetDialog> {
   final form = GlobalKey<FormState>();
+  late TurnPresetKind kind = widget.preset?.kind ?? widget.initialKind;
   late final List<TextEditingController> parts = [
     TextEditingController(text: widget.preset?.hours.toString() ?? '0'),
     TextEditingController(text: widget.preset?.mins.toString() ?? ''),
@@ -180,6 +238,7 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
       final preset = TurnPreset(
         id: widget.preset?.id ?? -1,
         seconds: total,
+        kind: kind,
         label: labelController.text.trim(),
       );
       final saved = await Get.find<TurnPresetController>().save(preset);
@@ -187,7 +246,8 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
     } on UniqueConstraintException {
       if (mounted) {
         setState(() {
-          error = 'Já existe uma opção cadastrada com esse tempo.';
+          error =
+              'Já existe uma opção de ${kind.label.toLowerCase()} cadastrada com esse tempo.';
           saving = false;
         });
       }
@@ -217,6 +277,26 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            SegmentedButton<TurnPresetKind>(
+              showSelectedIcon: false,
+              expandedInsets: EdgeInsets.zero,
+              segments: const [
+                ButtonSegment(
+                  value: TurnPresetKind.maca,
+                  label: Text('Maca'),
+                  icon: Icon(Icons.bed_outlined, size: 18),
+                ),
+                ButtonSegment(
+                  value: TurnPresetKind.cadeira,
+                  label: Text('Cadeira'),
+                  icon: Icon(Icons.chair_alt_outlined, size: 18),
+                ),
+              ],
+              selected: {kind},
+              onSelectionChanged: (choice) =>
+                  setState(() => kind = choice.single),
+            ),
+            const SizedBox(height: 16),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -257,7 +337,7 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
               maxLength: 40,
               decoration: const InputDecoration(
                 labelText: 'Descrição (opcional)',
-                hintText: 'Ex.: Pele clara, Sol forte',
+                hintText: 'Ex.: Sol forte, Nublado, Pele clara',
                 counterText: '',
               ),
               onFieldSubmitted: (_) => _save(),

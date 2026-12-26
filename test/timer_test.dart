@@ -1,3 +1,4 @@
+import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -331,7 +332,13 @@ void main() {
         defaults(turns: 0),
         defaults(turns: 7),
         defaults(seconds: 0),
-        defaults(seconds: 60),
+        Config(
+          defaultHours: 0,
+          defaultMins: 0,
+          defaultSecs: 60,
+          turnArounds: 2,
+          price: defaults().price,
+        ),
       ]) {
         await expectLater(f.timers.start(1, bad), throwsA(isA<AlertProblem>()));
       }
@@ -454,6 +461,87 @@ void main() {
       await f.db.exportTo(backup);
       await f.db.importFrom(backup);
       expect((await f.db.selectAllBronzes()), hasLength(1));
+    },
+  );
+
+  test(
+    'suporta tempos distintos por virada e alteração ao vivo antes e durante a virada',
+    () async {
+      await f.presets.fetch();
+      final cfg = defaults(
+        turns: 6,
+        seconds: 900,
+        turnDurations: const [900, 900, 600, 600, 1200, 1200],
+      );
+      await f.timers.start(1, cfg);
+      var s = f.timers.sessions.single;
+      expect(s.seconds, 900);
+      expect(s.nextTurnSeconds, 900);
+
+      // Sol mudou durante a 1ª virada: altera a 2ª virada para 25 min (1500s).
+      await f.timers.updateTurnDuration(s, 2, 1500);
+      s = f.timers.sessions.single;
+      expect(s.nextTurnSeconds, 1500);
+      expect(f.alerts.scheduled[s.alarmId]?.nextTurnSeconds, 1500);
+
+      // Estende a 1ª virada em andamento em +5 min.
+      f.time = f.time.add(const Duration(minutes: 5));
+      await f.timers.adjustCurrentTurn(s, 900);
+      s = f.timers.sessions.single;
+      expect(s.remaining(f.time), 900);
+      expect(s.seconds, 1200);
+
+      // Avança até concluir as 6 viradas conferindo cada duração.
+      final expected = [1200, 1500, 600, 600, 1200, 1200];
+      for (var turn = 1; turn <= 6; turn++) {
+        s = f.timers.sessions.single;
+        expect(s.turn, turn);
+        expect(s.seconds, expected[turn - 1]);
+        f.time = s.deadline!;
+        await f.timers.advance(s);
+      }
+      expect(f.timers.sessions, isEmpty);
+      expect(f.history.bronzes.single.turnDurations, expected);
+      expect(f.history.bronzes.single.sessionTotalSeconds,
+          expected.reduce((a, b) => a + b));
+    },
+  );
+
+  test(
+    'ajuste de próxima virada já vencida evita re-disparo no iOS e aceita toques rápidos',
+    () async {
+      await f.timers.start(
+        1,
+        defaults(
+          turns: 6,
+          seconds: 900,
+          turnDurations: const [900, 900, 600, 600, 1200, 1200],
+        ),
+      );
+      final staleRef = f.timers.sessions.single;
+      // Toques rápidos consecutivos com a mesma referência de sessão.
+      await Future.wait([
+        f.timers.updateTurnDuration(staleRef, 2, 1200),
+        f.timers.updateTurnDuration(staleRef, 2, 1500),
+      ]);
+      expect(f.timers.sessions.single.nextTurnSeconds, 1500);
+
+      // Virada 1 já vencida no iOS (repeating == false): não re-dispara alerta.
+      f.alerts.repeating = false;
+      f.time = f.timers.sessions.single.deadline!;
+      final beforeCalls = f.alerts.calls;
+      await f.timers.updateTurnDuration(f.timers.sessions.single, 2, 1200);
+      expect(f.timers.sessions.single.nextTurnSeconds, 1200);
+      expect(f.alerts.calls, beforeCalls);
+
+      // No Android com alarme tocando: atualiza o aviso em andamento no lugar.
+      f.alerts.repeating = true;
+      await f.timers.updateTurnDuration(f.timers.sessions.single, 2, 1500);
+      expect(f.alerts.calls, beforeCalls + 1);
+      expect(
+        f.alerts.scheduled[f.timers.sessions.single.alarmId]?.nextTurnSeconds,
+        1500,
+      );
     },
   );
 

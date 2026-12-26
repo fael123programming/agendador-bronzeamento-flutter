@@ -34,9 +34,18 @@ class DatabaseHelper {
     _opening = null;
   }
 
+  static Future<bool> _hasColumn(
+    DatabaseExecutor db,
+    String table,
+    String column,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    return cols.any((c) => c['name'] == column);
+  }
+
   static Future<Database> openStore(String path) => openDatabase(
     path,
-    version: 3,
+    version: 4,
     onConfigure: (db) => db.execute(enableForeignKeys),
     onCreate: (db, version) async {
       await db.execute(clientTable);
@@ -112,32 +121,147 @@ class DatabaseHelper {
           if (current.seconds >= 1 && current.seconds <= 86399) {
             await db.insert(
               'TurnPreset',
-              {'seconds': current.seconds, 'label': null},
+              {
+                'kind': TurnPresetKind.maca.dbValue,
+                'seconds': current.seconds,
+                'label': null,
+              },
               conflictAlgorithm: ConflictAlgorithm.ignore,
             );
           }
           // Na versão anterior o teto era 4; atualize o antigo padrão para o
           // fluxo real de 6 viradas mantendo customizações menores intactas.
           if (current.turnArounds == 4) {
+            final hasConfigDurations = await _hasColumn(
+              db,
+              'Config',
+              'turnDurations',
+            );
             await db.update(
               'Config',
-              {'turnArounds': Session.defaultTurns},
+              {
+                'turnArounds': Session.defaultTurns,
+                if (hasConfigDurations) 'turnDurations': null,
+              },
               where: 'turnArounds = 4',
             );
           }
+        }
+      }
+      if (old < 4) {
+        if (!await _hasColumn(db, 'Bronze', 'turnDurations')) {
+          await db.execute('ALTER TABLE Bronze ADD COLUMN turnDurations TEXT NULL');
+        }
+        if (!await _hasColumn(db, 'Config', 'turnDurations')) {
+          await db.execute('ALTER TABLE Config ADD COLUMN turnDurations TEXT NULL');
+        }
+        if (!await _hasColumn(db, 'ActiveSession', 'turnDurations')) {
+          await db.execute(
+            'ALTER TABLE ActiveSession ADD COLUMN turnDurations TEXT NULL',
+          );
+        }
+        if (!await _hasColumn(db, 'TurnPreset', 'kind')) {
+          final configs = await db.query('Config', orderBy: 'id DESC', limit: 1);
+          final configSeconds = configs.isEmpty
+              ? null
+              : Config.fromMap(configs.single).seconds;
+          await db.execute('ALTER TABLE TurnPreset RENAME TO TurnPreset_old');
+          await db.execute(turnPresetTable);
+          final oldRows = await db.query('TurnPreset_old');
+          for (final row in oldRows) {
+            final secs = row['seconds'] as int;
+            final label = (row['label'] as String?)?.trim();
+            final isUntouchedLegacy30 =
+                secs == 1800 &&
+                (label == null || label.isEmpty) &&
+                configSeconds != 1800;
+            if (isUntouchedLegacy30) continue;
+            await db.insert(
+              'TurnPreset',
+              {
+                'kind': TurnPresetKind.maca.dbValue,
+                'seconds': secs,
+                'label': (label == null || label.isEmpty) ? null : label,
+              },
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+          }
+          await db.execute('DROP TABLE TurnPreset_old');
+        }
+        await _seedDefaultPresets(db);
+
+        // Preenche turnDurations na Config existente diferenciando Maca e Cadeira
+        // para configurações reais (>= 15 min), preservando tempos curtos intactos.
+        final configs = await db.query('Config', orderBy: 'id DESC', limit: 1);
+        if (configs.isNotEmpty && configs.single['turnDurations'] == null) {
+          final row = configs.single;
+          final current = Config.fromMap(row);
+          final durations =
+              current.turnArounds >= 3 && current.seconds >= 900
+                  ? Config.buildStageDurations(
+                      turns: current.turnArounds,
+                      macaSeconds: current.seconds,
+                      chairSeconds: TurnPreset.defaultCadeiraDuration,
+                    )
+                  : List.filled(current.turnArounds, current.seconds);
+          await db.update(
+            'Config',
+            {'turnDurations': encodeTurnDurations(durations)},
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+
+        // Preenche turnDurations nas sessões ativas existentes sem alterar o tempo atual.
+        final activeRows = await db.query(
+          'ActiveSession',
+          where: 'turnDurations IS NULL',
+        );
+        for (final row in activeRows) {
+          final turns = row['turns'] as int;
+          final secs = row['seconds'] as int;
+          await db.update(
+            'ActiveSession',
+            {'turnDurations': encodeTurnDurations(List.filled(turns, secs))},
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
         }
       }
     },
     onOpen: (db) => db.execute(_clientIndex),
   );
 
-  static Future<void> _seedDefaultPresets(DatabaseExecutor db) async {
-    for (final seconds in TurnPreset.defaultSeconds) {
-      await db.insert(
-        'TurnPreset',
-        {'seconds': seconds, 'label': null},
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+  static Future<void> _seedDefaultPresets(
+    DatabaseExecutor db, {
+    bool includeMaca = true,
+    bool includeCadeira = true,
+  }) async {
+    if (includeMaca) {
+      for (final seconds in TurnPreset.defaultMacaSeconds) {
+        await db.insert(
+          'TurnPreset',
+          {
+            'kind': TurnPresetKind.maca.dbValue,
+            'seconds': seconds,
+            'label': null,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    }
+    if (includeCadeira) {
+      for (final seconds in TurnPreset.defaultCadeiraSeconds) {
+        await db.insert(
+          'TurnPreset',
+          {
+            'kind': TurnPresetKind.cadeira.dbValue,
+            'seconds': seconds,
+            'label': null,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
     }
   }
 
@@ -166,6 +290,7 @@ class DatabaseHelper {
       totalSecs INTEGER NOT NULL CHECK(totalSecs > 0),
       price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
       timestamp TIMESTAMP NOT NULL,
+      turnDurations TEXT NULL,
       FOREIGN KEY (clientId) REFERENCES Client(id) ON DELETE CASCADE
     );
   ''';
@@ -178,6 +303,7 @@ class DatabaseHelper {
       defaultSecs INTEGER NOT NULL,
       turnArounds INTEGER NOT NULL CHECK(turnArounds > 0),
       price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
+      turnDurations TEXT NULL,
       CHECK (defaultHours + defaultMins + defaultSecs > 0)
     );
   ''';
@@ -192,15 +318,18 @@ class DatabaseHelper {
       turn INTEGER NOT NULL CHECK (turn BETWEEN 1 AND turns),
       price TEXT NOT NULL,
       startedAt TEXT NOT NULL,
-      deadline INTEGER
+      deadline INTEGER,
+      turnDurations TEXT NULL
     )
   ''';
 
   static const turnPresetTable = '''
     CREATE TABLE IF NOT EXISTS TurnPreset (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      seconds INTEGER NOT NULL UNIQUE CHECK (seconds BETWEEN 1 AND 86399),
-      label TEXT NULL
+      kind TEXT NOT NULL DEFAULT 'maca' CHECK (kind IN ('maca', 'cadeira')),
+      seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86399),
+      label TEXT NULL,
+      UNIQUE(kind, seconds)
     );
   ''';
 
@@ -238,6 +367,25 @@ class DatabaseHelper {
     });
   }
 
+  /// Atualiza tempos ou prazo da sessão ativa mantendo o alarme sincronizado.
+  Future<Session> updateSession(
+    Session session,
+    Future<void> Function(Session) syncAlarm,
+  ) async {
+    final db = await database;
+    return db.transaction((tx) async {
+      final updated = await tx.update(
+        'ActiveSession',
+        session.toMap(),
+        where: 'id = ? AND turn = ?',
+        whereArgs: [session.id, session.turn],
+      );
+      if (updated != 1) throw StateError('Virada desatualizada');
+      await syncAlarm(session);
+      return session;
+    });
+  }
+
   Future<void> stop(Session session, {required bool discard}) async {
     final db = await database;
     const where = 'id = ? AND turn = ?';
@@ -262,12 +410,16 @@ class DatabaseHelper {
         whereArgs: [session.id, session.turn],
       );
       if (removed != 1) throw StateError('Sessão desatualizada');
+      final avgSecs = (session.totalPlannedSeconds / session.turns)
+          .round()
+          .clamp(1, 86399);
       final item = Bronze.toSave(
         clientId: session.clientId,
-        totalSecs: session.seconds,
+        totalSecs: avgSecs,
         turnArounds: session.turns,
         price: session.price,
         timestamp: session.startedAt,
+        turnDurations: session.turnDurations,
       );
       item.id = await tx.insert('Bronze', item.toMap());
       await tx.rawUpdate(
@@ -335,7 +487,7 @@ class DatabaseHelper {
   Future<List<TurnPreset>> selectTurnPresets() async =>
       (await (await database).query(
         'TurnPreset',
-        orderBy: 'seconds DESC',
+        orderBy: "CASE kind WHEN 'maca' THEN 0 ELSE 1 END, seconds DESC",
       )).map(TurnPreset.fromMap).toList();
 
   Future<int> saveTurnPreset(TurnPreset preset) async {
@@ -345,8 +497,8 @@ class DatabaseHelper {
       final existing = await tx.query(
         'TurnPreset',
         columns: ['id'],
-        where: 'seconds = ? AND id != ?',
-        whereArgs: [preset.seconds, preset.id],
+        where: 'kind = ? AND seconds = ? AND id != ?',
+        whereArgs: [preset.kind.dbValue, preset.seconds, preset.id],
         limit: 1,
       );
       if (existing.isNotEmpty) {
@@ -402,7 +554,7 @@ class DatabaseHelper {
     try {
       final db = await database;
       await db.transaction(
-        (source) => _copyData(source, copy, copyPresets: true),
+        (source) => _copyData(source, copy, sourceVersion: 4),
       );
     } finally {
       await copy.close();
@@ -418,7 +570,7 @@ class DatabaseHelper {
     try {
       final check = await source.rawQuery('PRAGMA quick_check(1)');
       final version = await source.getVersion();
-      if (!const {1, 2, 3}.contains(version) ||
+      if (!const {1, 2, 3, 4}.contains(version) ||
           check.length != 1 ||
           check.single.values.single != 'ok') {
         throw const FormatException('Backup inválido');
@@ -429,7 +581,7 @@ class DatabaseHelper {
         source,
         target,
         importing: true,
-        copyPresets: version >= 3,
+        sourceVersion: version,
       );
     } finally {
       await source.close();
@@ -458,20 +610,33 @@ class DatabaseHelper {
     if (entries.length != tables.length) {
       throw const FormatException('Tabelas ausentes');
     }
+    Future<Map<String, (Object?, Object?, Object?)>> schema(
+      Database db,
+      String table,
+    ) async => {
+      for (final column in await db.rawQuery('PRAGMA table_info($table)'))
+        column['name'] as String: (
+          column['type'],
+          column['pk'],
+          column['notnull'],
+        ),
+    };
     for (final table in tables) {
-      Future<Map<String, (Object?, Object?, Object?)>> schema(
-        Database db,
-      ) async => {
-        for (final column in await db.rawQuery('PRAGMA table_info($table)'))
-          column['name'] as String: (
-            column['type'],
-            column['pk'],
-            column['notnull'],
-          ),
-      };
-      if (!mapEquals(await schema(source), await schema(target))) {
-        throw const FormatException('Estrutura de backup incompatível');
+      final sourceSchema = await schema(source, table);
+      final targetSchema = await schema(target, table);
+      if (mapEquals(sourceSchema, targetSchema)) continue;
+      if (version < 4) {
+        final legacySchema = Map<String, (Object?, Object?, Object?)>.of(
+          targetSchema,
+        );
+        if (table == 'Bronze' || table == 'Config') {
+          legacySchema.remove('turnDurations');
+        } else if (table == 'TurnPreset') {
+          legacySchema.remove('kind');
+        }
+        if (mapEquals(sourceSchema, legacySchema)) continue;
       }
+      throw const FormatException('Estrutura de backup incompatível');
     }
   }
 
@@ -479,12 +644,13 @@ class DatabaseHelper {
     DatabaseExecutor source,
     Database target, {
     bool importing = false,
-    required bool copyPresets,
+    required int sourceVersion,
   }) async {
     final configs = await source.query('Config', orderBy: 'id DESC', limit: 1);
     if (configs.isEmpty) throw const FormatException('Configuração ausente');
     final config = Config.fromMap(configs.single);
     if (!config.valid) throw const FormatException('Configuração inválida');
+    final copyPresets = sourceVersion >= 3;
     final presetRows = copyPresets
         ? await source.query('TurnPreset', orderBy: 'seconds DESC')
         : const <Map<String, Object?>>[];
@@ -498,21 +664,28 @@ class DatabaseHelper {
       await tx.delete('TurnPreset');
       await tx.insert('Config', config.toMap());
       if (copyPresets) {
-        final seenSeconds = <int>{};
+        final seenKeys = <(TurnPresetKind, int)>{};
         for (final row in presetRows) {
           final preset = TurnPreset.fromMap(row);
           if (!preset.valid ||
               (importing && preset.id <= 0) ||
-              !seenSeconds.add(preset.seconds)) {
+              !seenKeys.add((preset.kind, preset.seconds))) {
             throw const FormatException('Opção de virada inválida');
           }
           await tx.insert('TurnPreset', {'id': preset.id, ...preset.toMap()});
+        }
+        if (sourceVersion == 3) {
+          await _seedDefaultPresets(tx, includeMaca: false);
         }
       } else {
         await _seedDefaultPresets(tx);
         await tx.insert(
           'TurnPreset',
-          {'seconds': config.seconds, 'label': null},
+          {
+            'kind': TurnPresetKind.maca.dbValue,
+            'seconds': config.seconds,
+            'label': null,
+          },
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
       }

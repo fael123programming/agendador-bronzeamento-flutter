@@ -3,6 +3,7 @@ import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:flutter/widgets.dart';
@@ -36,6 +37,22 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   String? _clientName(int clientId) => Get.isRegistered<ClientController>()
       ? Get.find<ClientController>().findById(clientId)?.name.trim()
       : null;
+
+  List<int>? _nextStagePresets(Session session) {
+    final next = session.nextStep;
+    if (next == null || !Get.isRegistered<TurnPresetController>()) return null;
+    final items = Get.find<TurnPresetController>()
+        .forKind(next.presetKind)
+        .map((preset) => preset.seconds)
+        .toList();
+    return items.isEmpty ? null : items;
+  }
+
+  Future<void> _scheduleAlert(Session session) => alerts.schedule(
+    session,
+    clientName: _clientName(session.clientId),
+    nextStagePresets: _nextStagePresets(session),
+  );
 
   @override
   void onInit() {
@@ -198,7 +215,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
             continue;
           }
           try {
-            await alerts.schedule(s, clientName: _clientName(s.clientId));
+            await _scheduleAlert(s);
           } catch (error) {
             failure ??= error;
           }
@@ -220,7 +237,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     try {
       final saved = await _db.arm(session, (s) async {
         scheduled = s;
-        await alerts.schedule(s, clientName: _clientName(s.clientId));
+        await _scheduleAlert(s);
       });
       return saved;
     } catch (_) {
@@ -251,17 +268,20 @@ class TimerController extends GetxController with WidgetsBindingObserver {
       bed++;
     }
     final time = clock();
+    final durations = config.durations;
+    final firstSeconds = durations.first;
     final session = await _arm(
       Session(
         id: 0,
         bed: bed,
         clientId: clientId,
-        seconds: config.seconds,
+        seconds: firstSeconds,
         turns: config.turnArounds,
         price: config.price,
         startedAt: time,
         turn: 1,
-        deadline: time.toUtc().add(Duration(seconds: config.seconds)),
+        deadline: time.toUtc().add(Duration(seconds: firstSeconds)),
+        turnDurations: durations,
       ),
     );
     sessions.add(session);
@@ -281,7 +301,7 @@ class TimerController extends GetxController with WidgetsBindingObserver {
             (s.deadline != null &&
                 (await _ringing())?.contains(s.alarmId) == false)) {
           await alerts.check(request: false);
-          await alerts.schedule(s, clientName: _clientName(s.clientId));
+          await _scheduleAlert(s);
         }
       } catch (error) {
         warning.value = describe(error);
@@ -296,9 +316,80 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     _refresh();
   });
 
-  Future<void> advance(Session s) => _serialize(() => _advance(s));
+  Future<void> updateTurnDuration(
+    Session s,
+    int targetTurn,
+    int newSeconds,
+  ) => _serialize(() async {
+    if (newSeconds < 1 || newSeconds > 86399) {
+      throw const AlertProblem('Informe um tempo válido para a virada.');
+    }
+    final index = sessions.indexWhere((x) => x.id == s.id && x.turn == s.turn);
+    if (index < 0) return;
+    final current = sessions[index];
+    if (targetTurn <= current.turn || targetTurn > current.turns) return;
+    if (current.durationForTurn(targetTurn) == newSeconds) return;
+    final updated = current.withTurnDuration(targetTurn, newSeconds);
+    final isUpcomingAlarm =
+        updated.deadline != null &&
+        targetTurn == updated.turn + 1 &&
+        updated.remaining(clock()) > 0;
+    await _db.updateSession(updated, (saved) async {
+      if (isUpcomingAlarm) {
+        await _scheduleAlert(saved);
+      }
+    });
+    sessions[index] = updated;
+    if (!isUpcomingAlarm &&
+        updated.deadline != null &&
+        targetTurn == updated.turn + 1) {
+      try {
+        final ringing = await _ringing();
+        if (ringing != null && ringing.contains(updated.alarmId)) {
+          await _scheduleAlert(updated);
+        }
+      } catch (_) {
+        // O novo tempo já foi salvo no banco; falha ao atualizar o banner
+        // em andamento não deve desfazer nem bloquear o ajuste feito no app.
+      }
+    }
+    _refresh();
+  });
 
-  Future<void> _advance(Session s) async {
+  Future<void> adjustCurrentTurn(Session s, int newRemainingSeconds) =>
+      _serialize(() async {
+        if (newRemainingSeconds < 1 || newRemainingSeconds > 86399) {
+          throw const AlertProblem('Informe um tempo válido para a virada.');
+        }
+        final index = sessions.indexWhere(
+          (x) => x.id == s.id && x.turn == s.turn,
+        );
+        if (index < 0) return;
+        final current = sessions[index];
+        if (current.deadline == null) return;
+        await alerts.check(request: true);
+        final time = clock();
+        final elapsed = (current.seconds - current.remaining(time)).clamp(
+          0,
+          86399,
+        );
+        final newTotalSeconds = (elapsed + newRemainingSeconds).clamp(
+          newRemainingSeconds,
+          86399,
+        );
+        final updated = current.withDeadline(
+          time.toUtc().add(Duration(seconds: newRemainingSeconds)),
+          turnSeconds: newTotalSeconds,
+        );
+        await _db.updateSession(updated, _scheduleAlert);
+        sessions[index] = updated;
+        _refresh();
+      });
+
+  Future<void> advance(Session s, {int? nextSeconds}) =>
+      _serialize(() => _advance(s, nextSeconds: nextSeconds));
+
+  Future<void> _advance(Session s, {int? nextSeconds}) async {
     final index = sessions.indexOf(s);
     if (index < 0 || s.remaining(clock()) > 0) return;
     if (s.last) {
@@ -306,10 +397,15 @@ class TimerController extends GetxController with WidgetsBindingObserver {
       sessions.removeAt(index);
       history.recorded(item);
     } else {
+      final chosen = nextSeconds ?? s.durationForTurn(s.turn + 1);
+      if (chosen < 1 || chosen > 86399) {
+        throw const AlertProblem('Informe um tempo válido para a virada.');
+      }
       await alerts.check(request: true);
       final next = s.withTurn(
         s.turn + 1,
-        clock().toUtc().add(Duration(seconds: s.seconds)),
+        clock().toUtc().add(Duration(seconds: chosen)),
+        turnSeconds: chosen,
       );
       sessions[index] = await _arm(next);
     }

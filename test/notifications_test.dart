@@ -1,3 +1,4 @@
+import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:agendador_bronzeamento/utils/pt_br_localizations.dart';
@@ -128,18 +129,27 @@ void main() {
             startedAt: start,
             deadline: end,
           );
-          await alerts.schedule(s, clientName: 'Ana Clara');
+          await alerts.schedule(
+            s,
+            clientName: 'Ana Clara',
+            nextStagePresets: const [1500, 1200, 900],
+          );
           final data = schedules.removeLast();
           expect(data['payload'], s.payload);
           expect(data['title'], 'Maca 2 • Ana Clara');
           expect(
             data['body'],
-            'Hora de virar (1/6) — Próxima: Maca • Lado esquerdo',
+            'Hora de virar (1/6) — Próxima: Maca • Lado esquerdo (2 min)',
           );
           final DateTime native;
           if (android) {
             expect(data['action'], 'next');
-            expect(data['label'], 'Próxima virada');
+            expect(data['label'], 'Iniciar 2m');
+            expect(data['nextSeconds'], 120);
+            expect(data['shorterSeconds'], 60);
+            expect(data['longerSeconds'], 900);
+            expect(data['shorterLabel'], '− 1m');
+            expect(data['longerLabel'], '+ 15m');
             native = DateTime.fromMillisecondsSinceEpoch(
               data['at'] as int,
               isUtc: true,
@@ -173,26 +183,28 @@ void main() {
     );
   }
 
-  test('formata todas as 6 etapas reais do bronzeamento no alerta', () {
+  test('formata todas as 6 etapas reais e calcula passos de ajuste por estágio', () {
     final start = DateTime.utc(2026, 5, 1, 10);
+    const durations = [900, 1500, 600, 720, 1200, 1200];
     Session turn(int number) => Session(
       id: 1,
       bed: 3,
       clientId: 1,
-      seconds: 1500,
+      seconds: durations[number - 1],
       turns: 6,
       turn: number,
       price: Decimal.parse('80'),
       startedAt: start,
-      deadline: start.add(const Duration(minutes: 25)),
+      deadline: start.add(Duration(seconds: durations[number - 1])),
+      turnDurations: durations,
     );
 
     final expectedBodies = [
-      'Hora de virar (1/6) — Próxima: Maca • Lado esquerdo',
-      'Hora de virar (2/6) — Próxima: Cadeira (sentada) • Lado direito',
-      'Hora de virar (3/6) — Próxima: Cadeira (sentada) • Lado esquerdo',
-      'Hora de virar (4/6) — Próxima: Maca (de bruços) • Lado direito',
-      'Hora de virar (5/6) — Próxima: Maca (de bruços) • Lado esquerdo',
+      'Hora de virar (1/6) — Próxima: Maca • Lado esquerdo (25 min)',
+      'Hora de virar (2/6) — Próxima: Cadeira (sentada) • Lado direito (10 min)',
+      'Hora de virar (3/6) — Próxima: Cadeira (sentada) • Lado esquerdo (12 min)',
+      'Hora de virar (4/6) — Próxima: Maca (de bruços) • Lado direito (20 min)',
+      'Hora de virar (5/6) — Próxima: Maca (de bruços) • Lado esquerdo (20 min)',
       'Fim do bronze (6/6) — Todas as viradas concluídas.',
     ];
 
@@ -204,6 +216,56 @@ void main() {
       expect(alert.title, 'Maca 3 • Juliana');
       expect(alert.body, expectedBodies[i - 1]);
     }
+
+    // Passos da Maca (15m, 20m, 25m) e Cadeira (10m, 12m).
+    expect(
+      stepTurnDuration(
+        currentSeconds: 900,
+        stagePresets: TurnPreset.defaultMacaSeconds,
+        kind: TurnPresetKind.maca,
+        direction: 1,
+      ),
+      1200,
+    );
+    expect(
+      stepTurnDuration(
+        currentSeconds: 1500,
+        stagePresets: TurnPreset.defaultMacaSeconds,
+        kind: TurnPresetKind.maca,
+        direction: 1,
+      ),
+      1800,
+    );
+    expect(
+      stepTurnDuration(
+        currentSeconds: 600,
+        stagePresets: TurnPreset.defaultCadeiraSeconds,
+        kind: TurnPresetKind.cadeira,
+        direction: 1,
+      ),
+      720,
+    );
+    expect(
+      stepTurnDuration(
+        currentSeconds: 720,
+        stagePresets: TurnPreset.defaultCadeiraSeconds,
+        kind: TurnPresetKind.cadeira,
+        direction: -1,
+      ),
+      600,
+    );
+    expect(
+      stepTurnDuration(
+        currentSeconds: 600,
+        stagePresets: TurnPreset.defaultCadeiraSeconds,
+        kind: TurnPresetKind.cadeira,
+        direction: -1,
+      ),
+      480,
+    );
+    expect(formatCompactTurnDuration(1500), '25m');
+    expect(formatCompactTurnDuration(600), '10m');
+    expect(formatCompactTurnDuration(5400), '1h30');
   });
 
   test('toque do alarme lista, reproduz amostra e salva dentro do app', () async {
