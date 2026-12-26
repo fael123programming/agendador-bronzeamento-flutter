@@ -4,6 +4,7 @@ import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
+import 'package:agendador_bronzeamento/marketing/ad_controller.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:file_picker/file_picker.dart';
@@ -64,6 +65,9 @@ class _DatabaseState extends State<Database> {
     }
     if (Get.isRegistered<PackageController>()) {
       await Get.find<PackageController>().fetch();
+    }
+    if (Get.isRegistered<AdController>()) {
+      await Get.find<AdController>().init();
     }
     await Get.find<ClientController>().fetch();
     await history.fetch();

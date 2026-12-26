@@ -14,7 +14,7 @@ class About extends StatelessWidget {
           const Center(child: BrandLogo(size: 112, radius: 24)),
           const SizedBox(height: 18),
           const SunPanel(
-            label: 'VERSÃO 2.7.0',
+            label: 'VERSÃO 2.8.0',
             title: 'Fabi Bronze',
             subtitle: 'Gestão de macas, clientes e bronzes.',
           ),

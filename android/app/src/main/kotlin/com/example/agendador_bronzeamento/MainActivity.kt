@@ -36,6 +36,7 @@ class MainActivity : FlutterActivity() {
 
     private var alarmsChannel: MethodChannel? = null
     private var updaterChannel: MethodChannel? = null
+    private var socialChannel: MethodChannel? = null
     private var previewPlayer: MediaPlayer? = null
     private var previewActive = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -161,6 +162,27 @@ class MainActivity : FlutterActivity() {
                 result.error("updater", error.message, null)
             }
         }
+
+        val social = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fabi_bronze/social_share")
+        socialChannel = social
+        social.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "shareImage" -> {
+                        val args = call.arguments as Map<*, *>
+                        val path = args["path"] as String
+                        val target = args["target"] as String
+                        val caption = args["caption"] as? String
+                        val format = args["format"] as? String
+                        val status = SocialShare.shareImage(this, path, target, caption, format)
+                        result.success(status)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                result.error("social_share", error.message, null)
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -168,6 +190,8 @@ class MainActivity : FlutterActivity() {
         alarmsChannel = null
         updaterChannel?.setMethodCallHandler(null)
         updaterChannel = null
+        socialChannel?.setMethodCallHandler(null)
+        socialChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -266,6 +290,7 @@ class MainActivity : FlutterActivity() {
         stopPreview(notifyFlutter = false)
         alarmsChannel = null
         updaterChannel = null
+        socialChannel = null
         super.onDestroy()
     }
 }

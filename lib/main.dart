@@ -4,6 +4,7 @@ import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
+import 'package:agendador_bronzeamento/marketing/ad_controller.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/app_updater.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
   final presets = Get.put(TurnPresetController());
   final clients = Get.put(ClientController());
   final packages = Get.put(PackageController());
+  final ads = Get.put(AdController());
   final history = Get.put(BronzeController());
   final alerts = NotificationService();
   final timers = Get.put(TimerController(alerts, history));
@@ -39,6 +41,7 @@ Future<void> main() async {
   await presets.fetch();
   await clients.fetch();
   await packages.fetch();
+  await ads.init();
   await history.fetch();
   NotificationResponse? launch;
   try {

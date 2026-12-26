@@ -5,6 +5,7 @@ import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
+import 'package:agendador_bronzeamento/marketing/ad_controller.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
@@ -86,6 +87,7 @@ class Fixture {
   final history = Get.put(BronzeController());
   final config = Get.put(ConfigController());
   final presets = Get.put(TurnPresetController());
+  late AdController ads;
   DateTime time = DateTime(2026, 2, 28, 23, 59, 55);
   late TimerController timers;
   late Directory dir;
@@ -95,6 +97,7 @@ class Fixture {
 
   Future<void> init() async {
     Get.put(HomeController());
+    ads = Get.put(AdController(clock: () => time));
     dir = await Directory.systemTemp.createTemp('bronze_tests');
     await databaseFactory.setDatabasesPath(dir.path);
     timers = register();

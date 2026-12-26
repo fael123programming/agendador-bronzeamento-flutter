@@ -4,6 +4,7 @@ import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
+import 'package:agendador_bronzeamento/marketing/ad_models.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
@@ -46,7 +47,7 @@ class DatabaseHelper {
 
   static Future<Database> openStore(String path) => openDatabase(
     path,
-    version: 5,
+    version: 6,
     onConfigure: (db) => db.execute(enableForeignKeys),
     onCreate: (db, version) async {
       await db.execute(clientTable);
@@ -55,6 +56,8 @@ class DatabaseHelper {
       await db.execute(configTable);
       await db.execute(sessionTable);
       await db.execute(turnPresetTable);
+      await db.execute(brandProfileTable);
+      await db.execute(weeklyAdTable);
       await _seedDefaultPresets(db);
     },
     onUpgrade: (db, old, version) async {
@@ -256,6 +259,10 @@ class DatabaseHelper {
           );
         }
       }
+      if (old < 6) {
+        await db.execute(brandProfileTable);
+        await db.execute(weeklyAdTable);
+      }
     },
     onOpen: (db) async {
       await db.execute(_clientIndex);
@@ -381,6 +388,39 @@ class DatabaseHelper {
       seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86399),
       label TEXT NULL,
       UNIQUE(kind, seconds)
+    );
+  ''';
+
+  static const brandProfileTable = '''
+    CREATE TABLE IF NOT EXISTS BrandProfile (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      brandName TEXT NOT NULL,
+      subtitle TEXT NOT NULL,
+      whatsapp TEXT NOT NULL,
+      instagram TEXT NOT NULL,
+      cta TEXT NOT NULL,
+      extraServices TEXT NOT NULL,
+      showExtraServices INTEGER NOT NULL DEFAULT 0 CHECK (showExtraServices IN (0, 1)),
+      city TEXT NOT NULL
+    );
+  ''';
+
+  static const weeklyAdTable = '''
+    CREATE TABLE IF NOT EXISTS WeeklyAdState (
+      weekKey TEXT NOT NULL,
+      weekday INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+      style TEXT NOT NULL,
+      format TEXT NOT NULL,
+      weather TEXT NOT NULL,
+      kicker TEXT NOT NULL,
+      headline TEXT NOT NULL,
+      subheadline TEXT NOT NULL,
+      highlight TEXT NOT NULL,
+      copyIndex INTEGER NOT NULL DEFAULT 0,
+      photoPath TEXT NULL,
+      showExtraServices INTEGER NOT NULL DEFAULT 0 CHECK (showExtraServices IN (0, 1)),
+      published INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
+      PRIMARY KEY (weekKey, weekday)
     );
   ''';
 
@@ -702,6 +742,49 @@ class DatabaseHelper {
     });
   }
 
+  Future<BrandProfile> selectBrandProfile() async {
+    final rows = await (await database).query('BrandProfile', limit: 1);
+    return rows.isEmpty
+        ? BrandProfile.defaults
+        : BrandProfile.fromMap(rows.single);
+  }
+
+  Future<void> saveBrandProfile(BrandProfile profile) async {
+    final db = await database;
+    await db.insert(
+      'BrandProfile',
+      profile.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<Map<int, Map<String, Object?>>> selectWeeklyAds(String weekKey) async {
+    final rows = await (await database).query(
+      'WeeklyAdState',
+      where: 'weekKey = ?',
+      whereArgs: [weekKey],
+    );
+    return {for (final row in rows) row['weekday'] as int: row};
+  }
+
+  Future<void> saveWeeklyAd(DayAdDraft draft) async {
+    final db = await database;
+    await db.insert(
+      'WeeklyAdState',
+      draft.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteWeeklyAds(String weekKey) async {
+    final db = await database;
+    await db.delete(
+      'WeeklyAdState',
+      where: 'weekKey = ?',
+      whereArgs: [weekKey],
+    );
+  }
+
   Future<int> deleteClient(Client client) async => (await database).delete(
     'Client',
     where: 'id = ?',
@@ -746,7 +829,7 @@ class DatabaseHelper {
     try {
       final db = await database;
       await db.transaction(
-        (source) => _copyData(source, copy, sourceVersion: 5),
+        (source) => _copyData(source, copy, sourceVersion: 6),
       );
     } finally {
       await copy.close();
@@ -762,7 +845,7 @@ class DatabaseHelper {
     try {
       final check = await source.rawQuery('PRAGMA quick_check(1)');
       final version = await source.getVersion();
-      if (!const {1, 2, 3, 4, 5}.contains(version) ||
+      if (!const {1, 2, 3, 4, 5, 6}.contains(version) ||
           check.length != 1 ||
           check.single.values.single != 'ok') {
         throw const FormatException('Backup inválido');
@@ -792,6 +875,8 @@ class DatabaseHelper {
       'Config',
       if (version >= 3) 'TurnPreset',
       if (version >= 5) 'BronzePackage',
+      if (version >= 6) 'BrandProfile',
+      if (version >= 6) 'WeeklyAdState',
     ];
     final placeholders = List.filled(tables.length, '?').join(', ');
     final entries = await source.query(
@@ -855,6 +940,12 @@ class DatabaseHelper {
     final packageRows = sourceVersion >= 5
         ? await source.query('BronzePackage', orderBy: 'id ASC')
         : const <Map<String, Object?>>[];
+    final brandRows = sourceVersion >= 6
+        ? await source.query('BrandProfile', limit: 1)
+        : const <Map<String, Object?>>[];
+    final adRows = sourceVersion >= 6
+        ? await source.query('WeeklyAdState')
+        : const <Map<String, Object?>>[];
     await target.transaction((tx) async {
       if ((await tx.query('ActiveSession', limit: 1)).isNotEmpty) {
         throw StateError('Há macas em uso');
@@ -864,7 +955,73 @@ class DatabaseHelper {
       await tx.delete('Client');
       await tx.delete('Config');
       await tx.delete('TurnPreset');
+      await tx.delete('BrandProfile');
+      await tx.delete('WeeklyAdState');
       await tx.insert('Config', config.toMap());
+      if (brandRows.isNotEmpty) {
+        final row = brandRows.single;
+        const textKeys = [
+          'brandName',
+          'subtitle',
+          'whatsapp',
+          'instagram',
+          'cta',
+          'extraServices',
+          'city',
+        ];
+        final showExtras = row['showExtraServices'];
+        if (textKeys.any((k) => row[k] is! String) ||
+            (showExtras != 0 && showExtras != 1)) {
+          throw const FormatException('Dados da marca inválidos');
+        }
+        final brand = BrandProfile.fromMap(row);
+        await tx.insert('BrandProfile', brand.toMap());
+      }
+      final weekKeyPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+      bool isValidWeekKey(Object? raw) {
+        if (raw is! String || !weekKeyPattern.hasMatch(raw)) return false;
+        final parsed = DateTime.tryParse(raw);
+        if (parsed == null) return false;
+        final formatted =
+            '${parsed.year.toString().padLeft(4, '0')}-${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')}';
+        return formatted == raw;
+      }
+
+      for (final row in adRows) {
+        final weekKey = row['weekKey'];
+        final weekday = row['weekday'];
+        final copyIndex = row['copyIndex'];
+        final showExtras = row['showExtraServices'];
+        final published = row['published'];
+        final photoPath = row['photoPath'];
+        const adTextKeys = [
+          'style',
+          'format',
+          'weather',
+          'kicker',
+          'headline',
+          'subheadline',
+          'highlight',
+        ];
+        if (!isValidWeekKey(weekKey) ||
+            weekday is! int ||
+            weekday < 1 ||
+            weekday > 7 ||
+            adTextKeys.any((k) => row[k] is! String) ||
+            copyIndex is! int ||
+            copyIndex < 0 ||
+            (showExtras != 0 && showExtras != 1) ||
+            (published != 0 && published != 1) ||
+            (photoPath != null && photoPath is! String)) {
+          throw const FormatException('Anúncio semanal inválido');
+        }
+        final draft = DayAdDraft.fromMap(row, date: DateTime(2026));
+        await tx.insert('WeeklyAdState', {
+          ...draft.toMap(),
+          // Fotos locais não existem em outro aparelho.
+          'photoPath': null,
+        });
+      }
       if (copyPresets) {
         final seenKeys = <(TurnPresetKind, int)>{};
         for (final row in presetRows) {

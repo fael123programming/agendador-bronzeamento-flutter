@@ -4,6 +4,7 @@ import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/bed_card.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:agendador_bronzeamento/views/marketing/weekly_gallery_page.dart';
 import 'package:agendador_bronzeamento/views/update_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -53,6 +54,12 @@ class _BedsState extends State<Beds> {
                       setState(() => query = text.trim().toLowerCase()),
                 ),
           actions: [
+            if (query == null)
+              IconButton(
+                tooltip: 'Anúncios da semana',
+                onPressed: () => openPage(context, const WeeklyGalleryPage()),
+                icon: const Icon(Icons.campaign_outlined),
+              ),
             if (sessions.isNotEmpty || query != null)
               IconButton(
                 tooltip: query == null ? 'Buscar maca' : 'Fechar busca',

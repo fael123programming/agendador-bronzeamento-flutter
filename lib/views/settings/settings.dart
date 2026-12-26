@@ -6,6 +6,7 @@ import 'package:agendador_bronzeamento/utils/app_updater.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
+import 'package:agendador_bronzeamento/views/marketing/weekly_gallery_page.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/about/about.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/alarm_sound/alarm_sound.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/database/database.dart';
@@ -223,6 +224,12 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                   ],
                 ),
               ),
+            option(
+              Icons.campaign_outlined,
+              'Galeria de anúncios',
+              'Artes semanais para Instagram, WhatsApp e Facebook',
+              () => openPage(context, const WeeklyGalleryPage()),
+            ),
             option(
               Icons.notifications_active_outlined,
               'Alertas das macas',
