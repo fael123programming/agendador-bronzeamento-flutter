@@ -1,5 +1,7 @@
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
+import 'package:decimal/decimal.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -583,6 +585,96 @@ void main() {
       await db.execute('DROP TRIGGER fail');
       await f.timers.advance(f.timers.sessions.single);
       expect((await f.db.selectAllBronzes()).length, 1);
+    },
+  );
+
+  test(
+    'pacote reserva crédito sem cobrar extra, devolve ao cancelar e contabiliza ao finalizar',
+    () async {
+      final pkg = await f.packages.save(
+        BronzePackage.toSave(
+          clientId: 1,
+          totalBronzes: 2,
+          price: Decimal.parse('140.00'),
+          createdAt: f.time,
+        ),
+      );
+
+      // Inicia maca com pacote -> preço da sessão é 0 e saldo só desconta ao salvar.
+      await f.timers.start(1, defaults(turns: 1), packageId: pkg.id);
+      expect(f.timers.sessions.single.packageId, pkg.id);
+      expect(f.timers.sessions.single.price, Decimal.zero);
+      expect(f.timers.usingPackage(pkg.id), isTrue);
+      expect(f.packages.findById(pkg.id)!.usedBronzes, 0);
+
+      // Cancelar/descartar a maca não desconta crédito do pacote.
+      await f.timers.stop(f.timers.sessions.single, discard: true);
+      expect(f.timers.usingPackage(pkg.id), isFalse);
+      expect(f.packages.findById(pkg.id)!.usedBronzes, 0);
+
+      // Conclui os 2 bronzes do pacote (1/2 e 2/2).
+      for (var expectedSeq = 1; expectedSeq <= 2; expectedSeq++) {
+        await f.timers.start(1, defaults(turns: 1), packageId: pkg.id);
+        f.time = f.time.add(const Duration(seconds: 10));
+        await f.timers.advance(f.timers.sessions.single);
+        expect(f.packages.findById(pkg.id)!.usedBronzes, expectedSeq);
+        final lastBronze = f.history.bronzes.last;
+        expect(lastBronze.price, Decimal.zero);
+        expect(lastBronze.packageId, pkg.id);
+        expect(lastBronze.packageSeq, expectedSeq);
+        expect(lastBronze.packageTotal, 2);
+        expect(lastBronze.packageBadge, 'Pacote $expectedSeq/2');
+      }
+
+      // Pacote esgotado não pode ser usado novamente.
+      expect(f.packages.findById(pkg.id)!.isActive, isFalse);
+      await expectLater(
+        f.timers.start(1, defaults(turns: 1), packageId: pkg.id),
+        throwsA(isA<AlertProblem>()),
+      );
+
+      // Também recusa usar pacote de outra cliente.
+      final pkgBia = await f.packages.save(
+        BronzePackage.toSave(
+          clientId: 2,
+          totalBronzes: 3,
+          price: Decimal.parse('200.00'),
+          createdAt: f.time,
+        ),
+      );
+      await expectLater(
+        f.timers.start(1, defaults(turns: 1), packageId: pkgBia.id),
+        throwsA(isA<AlertProblem>()),
+      );
+
+      // Simula conclusão de pacote pela tela bloqueada (Kotlin) + syncFromNative.
+      await f.timers.start(2, defaults(turns: 1), packageId: pkgBia.id);
+      final activeBia = f.timers.sessions.single;
+      final db = await f.db.database;
+      await db.delete('ActiveSession', where: 'id = ?', whereArgs: [activeBia.id]);
+      await db.rawUpdate(
+        'UPDATE BronzePackage SET usedBronzes = usedBronzes + 1 WHERE id = ?',
+        [pkgBia.id],
+      );
+      await db.insert('Bronze', {
+        'clientId': activeBia.clientId,
+        'totalSecs': activeBia.seconds,
+        'turnArounds': activeBia.turns,
+        'price': '0',
+        'timestamp': activeBia.startedAt.toIso8601String().replaceFirst('T', ' '),
+        'packageId': pkgBia.id,
+        'packageSeq': 1,
+        'packageTotal': 3,
+      });
+      await db.rawUpdate(
+        'UPDATE Client SET bronzes = bronzes + 1 WHERE id = ?',
+        [activeBia.clientId],
+      );
+      await f.timers.syncFromNative();
+      expect(f.timers.sessions, isEmpty);
+      expect(f.packages.findById(pkgBia.id)!.usedBronzes, 1);
+      expect(f.packages.findById(pkgBia.id)!.remainingBronzes, 2);
+      expect(f.history.bronzes.last.packageBadge, 'Pacote 1/3');
     },
   );
 }

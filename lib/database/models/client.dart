@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:get/get.dart';
 
@@ -141,6 +142,11 @@ class ClientController extends GetxController {
     bronzeController.bronzes.removeWhere(
       (bronze) => bronze.clientId == client.id,
     );
+    if (Get.isRegistered<PackageController>()) {
+      Get.find<PackageController>().packages.removeWhere(
+        (pkg) => pkg.clientId == client.id,
+      );
+    }
   }
 
   Client? findById(int id) {

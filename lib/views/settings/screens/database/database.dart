@@ -1,5 +1,6 @@
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
@@ -60,6 +61,9 @@ class _DatabaseState extends State<Database> {
     await Get.find<ConfigController>().fetch();
     if (Get.isRegistered<TurnPresetController>()) {
       await Get.find<TurnPresetController>().fetch();
+    }
+    if (Get.isRegistered<PackageController>()) {
+      await Get.find<PackageController>().fetch();
     }
     await Get.find<ClientController>().fetch();
     await history.fetch();

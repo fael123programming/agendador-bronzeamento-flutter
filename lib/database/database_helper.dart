@@ -1,5 +1,6 @@
 import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exception.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
@@ -45,10 +46,11 @@ class DatabaseHelper {
 
   static Future<Database> openStore(String path) => openDatabase(
     path,
-    version: 4,
+    version: 5,
     onConfigure: (db) => db.execute(enableForeignKeys),
     onCreate: (db, version) async {
       await db.execute(clientTable);
+      await db.execute(packageTable);
       await db.execute(bronzeTable);
       await db.execute(configTable);
       await db.execute(sessionTable);
@@ -56,6 +58,10 @@ class DatabaseHelper {
       await _seedDefaultPresets(db);
     },
     onUpgrade: (db, old, version) async {
+      if (old < 5) {
+        await db.execute(packageTable);
+        await db.execute(_packageIndex);
+      }
       if (old < 2) {
         await db.execute(sessionTable);
         await db.execute(_clientIndex);
@@ -228,8 +234,33 @@ class DatabaseHelper {
           );
         }
       }
+      if (old < 5) {
+        if (!await _hasColumn(db, 'Bronze', 'packageId')) {
+          await db.execute(
+            'ALTER TABLE Bronze ADD COLUMN packageId INTEGER NULL REFERENCES BronzePackage(id) ON DELETE SET NULL',
+          );
+        }
+        if (!await _hasColumn(db, 'Bronze', 'packageSeq')) {
+          await db.execute(
+            'ALTER TABLE Bronze ADD COLUMN packageSeq INTEGER NULL',
+          );
+        }
+        if (!await _hasColumn(db, 'Bronze', 'packageTotal')) {
+          await db.execute(
+            'ALTER TABLE Bronze ADD COLUMN packageTotal INTEGER NULL',
+          );
+        }
+        if (!await _hasColumn(db, 'ActiveSession', 'packageId')) {
+          await db.execute(
+            'ALTER TABLE ActiveSession ADD COLUMN packageId INTEGER NULL REFERENCES BronzePackage(id) ON DELETE RESTRICT',
+          );
+        }
+      }
     },
-    onOpen: (db) => db.execute(_clientIndex),
+    onOpen: (db) async {
+      await db.execute(_clientIndex);
+      await db.execute(_packageIndex);
+    },
   );
 
   static Future<void> _seedDefaultPresets(
@@ -268,6 +299,9 @@ class DatabaseHelper {
   static const _clientIndex =
       'CREATE INDEX IF NOT EXISTS bronze_client ON Bronze(clientId)';
 
+  static const _packageIndex =
+      'CREATE INDEX IF NOT EXISTS package_client ON BronzePackage(clientId)';
+
   static const enableForeignKeys = 'PRAGMA foreign_keys = ON;';
 
   static const clientTable = '''
@@ -282,6 +316,19 @@ class DatabaseHelper {
     );
   ''';
 
+  static const packageTable = '''
+    CREATE TABLE IF NOT EXISTS BronzePackage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      clientId INTEGER NOT NULL,
+      totalBronzes INTEGER NOT NULL CHECK (totalBronzes > 0),
+      usedBronzes INTEGER NOT NULL DEFAULT 0 CHECK (usedBronzes >= 0 AND usedBronzes <= totalBronzes),
+      price DECIMAL(10, 2) NOT NULL CHECK (price >= 0),
+      createdAt TIMESTAMP NOT NULL,
+      observations TEXT NULL,
+      FOREIGN KEY (clientId) REFERENCES Client(id) ON DELETE CASCADE
+    );
+  ''';
+
   static const bronzeTable = '''
     CREATE TABLE IF NOT EXISTS Bronze (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -291,6 +338,9 @@ class DatabaseHelper {
       price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
       timestamp TIMESTAMP NOT NULL,
       turnDurations TEXT NULL,
+      packageId INTEGER NULL REFERENCES BronzePackage(id) ON DELETE SET NULL,
+      packageSeq INTEGER NULL,
+      packageTotal INTEGER NULL,
       FOREIGN KEY (clientId) REFERENCES Client(id) ON DELETE CASCADE
     );
   ''';
@@ -319,7 +369,8 @@ class DatabaseHelper {
       price TEXT NOT NULL,
       startedAt TEXT NOT NULL,
       deadline INTEGER,
-      turnDurations TEXT NULL
+      turnDurations TEXT NULL,
+      packageId INTEGER NULL REFERENCES BronzePackage(id) ON DELETE RESTRICT
     )
   ''';
 
@@ -351,6 +402,21 @@ class DatabaseHelper {
     return db.transaction((tx) async {
       var saved = session;
       if (session.id == 0) {
+        if (session.packageId != null) {
+          final rows = await tx.query(
+            'BronzePackage',
+            columns: ['clientId', 'totalBronzes', 'usedBronzes'],
+            where: 'id = ?',
+            whereArgs: [session.packageId],
+            limit: 1,
+          );
+          if (rows.isEmpty ||
+              rows.single['clientId'] != session.clientId ||
+              (rows.single['usedBronzes'] as int) >=
+                  (rows.single['totalBronzes'] as int)) {
+            throw StateError('Pacote indisponível ou sem saldo.');
+          }
+        }
         final id = await tx.insert('ActiveSession', session.toMap());
         saved = Session.fromMap({...session.toMap(), 'id': id});
       } else {
@@ -413,6 +479,34 @@ class DatabaseHelper {
       final avgSecs = (session.totalPlannedSeconds / session.turns)
           .round()
           .clamp(1, 86399);
+      int? packageId = session.packageId;
+      int? packageSeq;
+      int? packageTotal;
+      if (packageId != null) {
+        final pkgRows = await tx.query(
+          'BronzePackage',
+          columns: ['totalBronzes', 'usedBronzes'],
+          where: 'id = ?',
+          whereArgs: [packageId],
+          limit: 1,
+        );
+        if (pkgRows.isNotEmpty) {
+          final total = pkgRows.single['totalBronzes'] as int;
+          final used = pkgRows.single['usedBronzes'] as int;
+          if (used < total) {
+            final updated = await tx.rawUpdate(
+              'UPDATE BronzePackage SET usedBronzes = usedBronzes + 1 WHERE id = ? AND usedBronzes < totalBronzes',
+              [packageId],
+            );
+            if (updated == 1) {
+              packageSeq = used + 1;
+              packageTotal = total;
+            }
+          }
+        } else {
+          packageId = null;
+        }
+      }
       final item = Bronze.toSave(
         clientId: session.clientId,
         totalSecs: avgSecs,
@@ -420,6 +514,9 @@ class DatabaseHelper {
         price: session.price,
         timestamp: session.startedAt,
         turnDurations: session.turnDurations,
+        packageId: packageId,
+        packageSeq: packageSeq,
+        packageTotal: packageTotal,
       );
       item.id = await tx.insert('Bronze', item.toMap());
       await tx.rawUpdate(
@@ -523,6 +620,88 @@ class DatabaseHelper {
     whereArgs: [id],
   );
 
+  Future<List<BronzePackage>> selectAllPackages() async =>
+      (await (await database).query(
+        'BronzePackage',
+        orderBy: 'createdAt DESC, id DESC',
+      )).map(BronzePackage.fromMap).toList();
+
+  Future<BronzePackage> savePackage(BronzePackage pkg) async {
+    if (!pkg.valid) throw ArgumentError('Pacote inválido');
+    final db = await database;
+    return db.transaction((tx) async {
+      final cleanObs = pkg.observations?.trim();
+      final normalizedObs = (cleanObs == null || cleanObs.isEmpty)
+          ? null
+          : cleanObs;
+      if (pkg.id <= 0) {
+        final id = await tx.insert('BronzePackage', pkg.toMap());
+        return pkg.copyWith(
+          id: id,
+          observations: normalizedObs,
+          clearObservations: normalizedObs == null,
+        );
+      }
+      final existing = await tx.query(
+        'BronzePackage',
+        columns: ['clientId', 'usedBronzes', 'createdAt'],
+        where: 'id = ?',
+        whereArgs: [pkg.id],
+        limit: 1,
+      );
+      if (existing.isEmpty) throw StateError('Pacote não encontrado');
+      final row = existing.single;
+      final used = row['usedBronzes'] as int;
+      final activeRows = await tx.rawQuery(
+        'SELECT COUNT(*) AS cnt FROM ActiveSession WHERE packageId = ?',
+        [pkg.id],
+      );
+      final reserved = (activeRows.single['cnt'] as int?) ?? 0;
+      if (pkg.totalBronzes < used + reserved) {
+        throw ArgumentError(
+          'A quantidade do pacote não pode ser menor que os bronzes já utilizados ou em andamento.',
+        );
+      }
+      final count = await tx.update(
+        'BronzePackage',
+        {
+          'totalBronzes': pkg.totalBronzes,
+          'price': pkg.price.toString(),
+          'observations': normalizedObs,
+        },
+        where: 'id = ?',
+        whereArgs: [pkg.id],
+      );
+      if (count != 1) throw StateError('Pacote não encontrado');
+      return BronzePackage(
+        id: pkg.id,
+        clientId: row['clientId'] as int,
+        totalBronzes: pkg.totalBronzes,
+        usedBronzes: used,
+        price: pkg.price,
+        createdAt: DateTime.parse(row['createdAt'] as String),
+        observations: normalizedObs,
+      );
+    });
+  }
+
+  Future<int> deletePackage(int id) async {
+    final db = await database;
+    return db.transaction((tx) async {
+      final active = await tx.query(
+        'ActiveSession',
+        columns: ['id'],
+        where: 'packageId = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (active.isNotEmpty) {
+        throw StateError('Pacote em uso em uma maca.');
+      }
+      return tx.delete('BronzePackage', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
   Future<int> deleteClient(Client client) async => (await database).delete(
     'Client',
     where: 'id = ?',
@@ -531,11 +710,24 @@ class DatabaseHelper {
 
   Future<void> deleteYear(int year) async {
     final db = await database;
+    final start = DateTime(year).toString();
+    final end = DateTime(year + 1).toString();
     await db.transaction((tx) async {
       await tx.delete(
         'Bronze',
         where: 'timestamp >= ? AND timestamp < ?',
-        whereArgs: [DateTime(year).toString(), DateTime(year + 1).toString()],
+        whereArgs: [start, end],
+      );
+      // Remove apenas pacotes já encerrados do ano sem vínculos em outros anos/macas.
+      await tx.delete(
+        'BronzePackage',
+        where: '''
+          createdAt >= ? AND createdAt < ?
+          AND usedBronzes >= totalBronzes
+          AND id NOT IN (SELECT packageId FROM Bronze WHERE packageId IS NOT NULL)
+          AND id NOT IN (SELECT packageId FROM ActiveSession WHERE packageId IS NOT NULL)
+        ''',
+        whereArgs: [start, end],
       );
       await tx.execute(_recount);
     });
@@ -554,7 +746,7 @@ class DatabaseHelper {
     try {
       final db = await database;
       await db.transaction(
-        (source) => _copyData(source, copy, sourceVersion: 4),
+        (source) => _copyData(source, copy, sourceVersion: 5),
       );
     } finally {
       await copy.close();
@@ -570,7 +762,7 @@ class DatabaseHelper {
     try {
       final check = await source.rawQuery('PRAGMA quick_check(1)');
       final version = await source.getVersion();
-      if (!const {1, 2, 3, 4}.contains(version) ||
+      if (!const {1, 2, 3, 4, 5}.contains(version) ||
           check.length != 1 ||
           check.single.values.single != 'ok') {
         throw const FormatException('Backup inválido');
@@ -599,6 +791,7 @@ class DatabaseHelper {
       'Bronze',
       'Config',
       if (version >= 3) 'TurnPreset',
+      if (version >= 5) 'BronzePackage',
     ];
     final placeholders = List.filled(tables.length, '?').join(', ');
     final entries = await source.query(
@@ -625,13 +818,18 @@ class DatabaseHelper {
       final sourceSchema = await schema(source, table);
       final targetSchema = await schema(target, table);
       if (mapEquals(sourceSchema, targetSchema)) continue;
-      if (version < 4) {
+      if (version < 5) {
         final legacySchema = Map<String, (Object?, Object?, Object?)>.of(
           targetSchema,
         );
-        if (table == 'Bronze' || table == 'Config') {
+        if (table == 'Bronze') {
+          legacySchema.remove('packageId');
+          legacySchema.remove('packageSeq');
+          legacySchema.remove('packageTotal');
+          if (version < 4) legacySchema.remove('turnDurations');
+        } else if (table == 'Config' && version < 4) {
           legacySchema.remove('turnDurations');
-        } else if (table == 'TurnPreset') {
+        } else if (table == 'TurnPreset' && version < 4) {
           legacySchema.remove('kind');
         }
         if (mapEquals(sourceSchema, legacySchema)) continue;
@@ -654,11 +852,15 @@ class DatabaseHelper {
     final presetRows = copyPresets
         ? await source.query('TurnPreset', orderBy: 'seconds DESC')
         : const <Map<String, Object?>>[];
+    final packageRows = sourceVersion >= 5
+        ? await source.query('BronzePackage', orderBy: 'id ASC')
+        : const <Map<String, Object?>>[];
     await target.transaction((tx) async {
       if ((await tx.query('ActiveSession', limit: 1)).isNotEmpty) {
         throw StateError('Há macas em uso');
       }
       await tx.delete('Bronze');
+      await tx.delete('BronzePackage');
       await tx.delete('Client');
       await tx.delete('Config');
       await tx.delete('TurnPreset');
@@ -708,10 +910,24 @@ class DatabaseHelper {
           'bronzes': 0,
         });
       }
+      final packageOwners = <int, int>{};
+      for (final row in packageRows) {
+        final pkg = BronzePackage.fromMap(row);
+        if (!pkg.valid ||
+            (importing &&
+                (pkg.id <= 0 || pkg.createdAt.toString() != row['createdAt']))) {
+          throw const FormatException('Pacote inválido');
+        }
+        packageOwners[pkg.id] = pkg.clientId;
+        await tx.insert('BronzePackage', {'id': pkg.id, ...pkg.toMap()});
+      }
       for (final row in await source.query('Bronze')) {
         final item = Bronze.fromMap(row);
         if (importing &&
-            (item.id <= 0 || item.timestamp.toString() != row['timestamp'])) {
+            (item.id <= 0 ||
+                item.timestamp.toString() != row['timestamp'] ||
+                (item.packageId != null &&
+                    packageOwners[item.packageId] != item.clientId))) {
           throw const FormatException('Bronze inválido');
         }
         await tx.insert('Bronze', {'id': item.id, ...item.toMap()});

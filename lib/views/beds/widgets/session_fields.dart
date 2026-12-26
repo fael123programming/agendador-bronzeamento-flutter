@@ -41,11 +41,13 @@ class SessionFields extends StatefulWidget {
     required this.initial,
     required this.onChanged,
     this.onManagePresets,
+    this.showPrice = true,
   });
 
   final Config? initial;
   final ValueChanged<Config?> onChanged;
   final VoidCallback? onManagePresets;
+  final bool showPrice;
 
   @override
   State<SessionFields> createState() => _SessionFieldsState();
@@ -169,6 +171,16 @@ class _SessionFieldsState extends State<SessionFields> {
   }
 
   @override
+  void didUpdateWidget(covariant SessionFields oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.showPrice != widget.showPrice) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onChanged(value);
+      });
+    }
+  }
+
+  @override
   void dispose() {
     for (final c in macaParts) {
       c.dispose();
@@ -186,7 +198,7 @@ class _SessionFieldsState extends State<SessionFields> {
   }
 
   Config? get value {
-    final parsed = parsePrice(price);
+    final parsed = widget.showPrice ? parsePrice(price) : Decimal.zero;
     if (parsed == null) return null;
     if (macaSelection == _customDuration && _parseControllers(macaParts) == null) {
       return null;
@@ -486,21 +498,23 @@ class _SessionFieldsState extends State<SessionFields> {
           durations: turnDurations,
           onTapTurn: _editSingleTurn,
         ),
-        const SizedBox(height: 24),
-        TextFormField(
-          initialValue: price,
-          selectAllOnFocus: true,
-          onChanged: (s) => update(() => price = s),
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'Preço do bronze',
-            prefixText: 'R\$ ',
-            hintText: '0,00',
+        if (widget.showPrice) ...[
+          const SizedBox(height: 24),
+          TextFormField(
+            initialValue: price,
+            selectAllOnFocus: true,
+            onChanged: (s) => update(() => price = s),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Preço do bronze',
+              prefixText: 'R\$ ',
+              hintText: '0,00',
+            ),
+            validator: (s) => parsePrice(s ?? '') == null
+                ? 'Informe um preço entre 0 e 99.999.999,99.'
+                : null,
           ),
-          validator: (s) => parsePrice(s ?? '') == null
-              ? 'Informe um preço entre 0 e 99.999.999,99.'
-              : null,
-        ),
+        ],
         const SizedBox(height: 20),
         if (valid != null)
           Card(

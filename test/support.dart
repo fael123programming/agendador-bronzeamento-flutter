@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
@@ -81,6 +82,7 @@ class Fixture {
   final alerts = FakeAlerts();
   final db = DatabaseHelper();
   final clients = Get.put(ClientController());
+  final packages = Get.put(PackageController());
   final history = Get.put(BronzeController());
   final config = Get.put(ConfigController());
   final presets = Get.put(TurnPresetController());

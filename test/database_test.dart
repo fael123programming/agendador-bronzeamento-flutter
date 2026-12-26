@@ -1,6 +1,7 @@
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exception.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
@@ -70,7 +71,11 @@ void main() {
           turnArounds: 2,
           price: Decimal.parse('30.50'),
           timestamp: f.time,
-        ).toMap()..remove('turnDurations'),
+        ).toMap()
+          ..remove('turnDurations')
+          ..remove('packageId')
+          ..remove('packageSeq')
+          ..remove('packageTotal'),
       );
       await legacy.close();
       expect((await f.db.database).path, file);
@@ -668,6 +673,205 @@ void main() {
       expect((await f.db.selectAllClients()).single.bronzes.value, 1);
       await f.clients.delete(f.clients.clients.single);
       expect(await f.db.selectAllBronzes(), isEmpty);
+    },
+  );
+
+  test(
+    'atualização da versão 4 para 5 cria pacotes e preserva dados existentes',
+    () async {
+      final file = join(f.dir.path, 'base_de_dados.db');
+      final v4 = await openDatabase(
+        file,
+        version: 4,
+        onCreate: (db, _) async {
+          await db.execute(DatabaseHelper.clientTable);
+          await db.execute('''
+            CREATE TABLE Bronze (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              clientId INTEGER NOT NULL,
+              turnArounds INTEGER NOT NULL CHECK(turnArounds > 0),
+              totalSecs INTEGER NOT NULL CHECK(totalSecs > 0),
+              price DECIMAL(10, 2) NOT NULL CHECK(price >= 0),
+              timestamp TIMESTAMP NOT NULL,
+              turnDurations TEXT NULL,
+              FOREIGN KEY (clientId) REFERENCES Client(id) ON DELETE CASCADE
+            )
+          ''');
+          await db.execute(DatabaseHelper.configTable);
+          await db.execute('''
+            CREATE TABLE ActiveSession (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              clientId INTEGER NOT NULL UNIQUE REFERENCES Client(id) ON DELETE RESTRICT,
+              bed INTEGER NOT NULL UNIQUE CHECK (bed > 0),
+              seconds INTEGER NOT NULL CHECK (seconds BETWEEN 1 AND 86399),
+              turns INTEGER NOT NULL CHECK (turns BETWEEN 1 AND 6),
+              turn INTEGER NOT NULL CHECK (turn BETWEEN 1 AND turns),
+              price TEXT NOT NULL,
+              startedAt TEXT NOT NULL,
+              deadline INTEGER,
+              turnDurations TEXT NULL
+            )
+          ''');
+          await db.execute(DatabaseHelper.turnPresetTable);
+        },
+      );
+      await v4.insert('Config', defaults(turns: 6, seconds: 1200).toMap());
+      await v4.insert('Client', newClient('Juliana').toMap());
+      await v4.insert('Bronze', {
+        'clientId': 1,
+        'turnArounds': 6,
+        'totalSecs': 1000,
+        'price': '80',
+        'timestamp': f.time.toString(),
+        'turnDurations': '1200,1200,600,600,1200,1200',
+      });
+      await v4.close();
+
+      await f.clients.fetch();
+      await f.packages.fetch();
+      await f.history.fetch();
+      expect(f.clients.clients.single.name, 'Juliana');
+      expect(f.history.bronzes.single.isFromPackage, isFalse);
+
+      final created = await f.packages.save(
+        BronzePackage.toSave(
+          clientId: 1,
+          totalBronzes: 5,
+          price: Decimal.parse('300.00'),
+          createdAt: f.time,
+          observations: 'Pago no Pix',
+        ),
+      );
+      expect(created.id, greaterThan(0));
+      expect(f.packages.remainingForClient(1), 5);
+    },
+  );
+
+  test(
+    'pacotes: CRUD, proteções de integridade, backup v5 e limpeza anual segura',
+    () async {
+      await f.config.save(defaults());
+      await f.clients.save(newClient('Ana'));
+      final pkg2025Done = await f.packages.save(
+        BronzePackage.toSave(
+          clientId: 1,
+          totalBronzes: 1,
+          price: Decimal.parse('70.00'),
+          createdAt: DateTime(2025, 11, 10),
+        ),
+      );
+      final pkg2025Active = await f.packages.save(
+        BronzePackage.toSave(
+          clientId: 1,
+          totalBronzes: 4,
+          price: Decimal.parse('240.00'),
+          createdAt: DateTime(2025, 12, 20),
+          observations: 'Validade 90 dias',
+        ),
+      );
+
+      // Consome o único crédito de pkg2025Done em 2025.
+      f.time = DateTime(2025, 11, 12, 10);
+      await f.timers.start(1, defaults(turns: 1), packageId: pkg2025Done.id);
+      // Enquanto está na maca, não pode excluir nem reduzir total abaixo do reservado.
+      await expectLater(f.packages.delete(pkg2025Done), throwsStateError);
+      f.time = f.time.add(const Duration(seconds: 10));
+      await f.timers.advance(f.timers.sessions.single);
+      expect(f.packages.findById(pkg2025Done.id)!.isActive, isFalse);
+
+      // Inicia maca com pkg2025Active -> não permite reduzir total para 0.
+      f.time = DateTime(2026, 1, 5, 10);
+      await f.timers.start(1, defaults(turns: 1), packageId: pkg2025Active.id);
+      await expectLater(f.packages.delete(pkg2025Active), throwsStateError);
+      await expectLater(
+        f.packages.save(pkg2025Active.copyWith(totalBronzes: 0)),
+        throwsArgumentError,
+      );
+      f.time = f.time.add(const Duration(seconds: 10));
+      await f.timers.advance(f.timers.sessions.single);
+      // Agora tem 1 usado: não permite reduzir para menos de 1, mas permite editar para 3.
+      await expectLater(
+        f.packages.save(
+          f.packages.findById(pkg2025Active.id)!.copyWith(totalBronzes: 0),
+        ),
+        throwsArgumentError,
+      );
+      await f.packages.save(
+        f.packages
+            .findById(pkg2025Active.id)!
+            .copyWith(totalBronzes: 3, price: Decimal.parse('210.00')),
+      );
+      expect(f.packages.findById(pkg2025Active.id)!.remainingBronzes, 2);
+
+      // Exporta e reimporta backup v5 preservando pacotes e vínculos nos bronzes.
+      final backup = join(f.dir.path, 'backup_v5.db');
+      await f.db.exportTo(backup);
+      await f.db.importFrom(backup);
+      await f.packages.fetch();
+      await f.history.fetch();
+      expect(f.packages.packages, hasLength(2));
+      expect(
+        f.history.bronzes.where((b) => b.isFromPackage).map((b) => b.packageBadge),
+        containsAll(['Pacote 1/1', 'Pacote 1/4']),
+      );
+
+      // Receita no relatório soma os pacotes sem duplicar pelos bronzes (R$ 70 + R$ 210 = R$ 280).
+      final report = Report(f.history.bronzes, packages: f.packages.packages);
+      expect(report.income, Decimal.parse('280.00'));
+      expect(report.bronzeIncome, Decimal.zero);
+      expect(report.packageIncome, Decimal.parse('280.00'));
+
+      // Limpar 2025 remove o pacote concluído de 2025, mas preserva o pacote ainda ativo!
+      await f.history.deleteBronzesOfYear(2025);
+      expect(f.packages.findById(pkg2025Done.id), isNull);
+      expect(f.packages.findById(pkg2025Active.id), isNotNull);
+      expect(f.packages.findById(pkg2025Active.id)!.remainingBronzes, 2);
+    },
+  );
+
+  test(
+    'editar pacote preserva usedBronzes atual do banco e backup rejeita pacote de outra cliente',
+    () async {
+      await f.config.save(defaults());
+      await f.clients.save(newClient('Ana'));
+      await f.clients.save(newClient('Bia'));
+      final pkg = await f.packages.save(
+        BronzePackage.toSave(
+          clientId: 1,
+          totalBronzes: 5,
+          price: Decimal.parse('300.00'),
+          createdAt: f.time,
+        ),
+      );
+      // Simula consumo concorrente no SQLite (ex.: tela bloqueada) enquanto o objeto em mãos está defasado.
+      await (await f.db.database).rawUpdate(
+        'UPDATE BronzePackage SET usedBronzes = 2 WHERE id = ?',
+        [pkg.id],
+      );
+      final updated = await f.packages.save(
+        pkg.copyWith(totalBronzes: 6, observations: '  Atualizado  '),
+      );
+      expect(updated.usedBronzes, 2);
+      expect(updated.remainingBronzes, 4);
+      expect(updated.observations, 'Atualizado');
+      expect(f.packages.findById(pkg.id)!.usedBronzes, 2);
+
+      // Exporta backup e corrompe Bronze apontando para pacote de outra cliente (Bia -> pacote de Ana).
+      final file = join(f.dir.path, 'cross_owner.db');
+      await f.db.exportTo(file);
+      final broken = await openDatabase(file);
+      await broken.insert('Bronze', {
+        'clientId': 2,
+        'turnArounds': 1,
+        'totalSecs': 60,
+        'price': '0',
+        'timestamp': f.time.toString(),
+        'packageId': pkg.id,
+        'packageSeq': 1,
+        'packageTotal': 6,
+      });
+      await broken.close();
+      await expectLater(f.db.importFrom(file), throwsFormatException);
     },
   );
 }

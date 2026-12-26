@@ -1,4 +1,5 @@
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/main.dart';
@@ -480,7 +481,7 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, '');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -800));
+    await tester.ensureVisible(find.text('Salvar cliente'));
     await tester.pumpAndSettle();
     expect(find.text('Salvar cliente').hitTestable(), findsOneWidget);
     expect(tester.state<FormState>(find.byType(Form)).validate(), isFalse);
@@ -526,11 +527,30 @@ void main() {
         f.clients.clients[0] = newClient(
           'Ana Clara de Almeida e Souza Fernandes',
         )..id = 1;
+        f.packages.packages.add(
+          BronzePackage(
+            id: 1,
+            clientId: 1,
+            totalBronzes: 5,
+            usedBronzes: 2,
+            price: Decimal.parse('300.00'),
+            createdAt: f.time,
+            observations: 'Pago via Pix',
+          ),
+        );
         f.timers.sessions.add(
-          active(
+          Session(
+            id: 1,
+            bed: 1,
+            clientId: 1,
+            seconds: 600,
             turns: 6,
+            price: Decimal.zero,
+            startedAt: f.time,
             turn: 3,
+            deadline: f.time.add(const Duration(seconds: 600)),
             turnDurations: const [900, 1500, 600, 720, 1200, 1200],
+            packageId: 1,
           ),
         );
         f.history.bronzes.add(
@@ -538,9 +558,12 @@ void main() {
             clientId: 1,
             totalSecs: 1020,
             turnArounds: 6,
-            price: defaults().price,
+            price: Decimal.zero,
             timestamp: f.time,
             turnDurations: const [900, 1500, 600, 720, 1200, 1200],
+            packageId: 1,
+            packageSeq: 2,
+            packageTotal: 5,
           ),
         );
         await tester.pumpWidget(const FabiBronze());
@@ -675,6 +698,161 @@ void main() {
       await tester.tap(find.text('Salvar toque'));
       await tester.pumpAndSettle();
       expect(find.text('Sol Nascente'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'pacote de bronze: cria no perfil, sugere automaticamente em Nova maca, contabiliza e exibe na Receita',
+    (tester) async {
+      screen(tester, const Size(390, 844));
+      await tester.runAsync(() async {
+        f.clients.clients.clear();
+        await f.clients.save(newClient('Helena'));
+      });
+      f.config.current.value = defaults(turns: 1, seconds: 600);
+      await tester.pumpWidget(const FabiBronze());
+      await tester.pumpAndSettle();
+
+      // Abre aba Clientes -> perfil de Helena -> cadastra pacote de 3 bronzes por R$ 210,00.
+      Get.find<HomeController>().index.value = 3;
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Helena'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Novo pacote'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, '3 bronzes'));
+      await tester.pumpAndSettle();
+      final dialogFields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(dialogFields.at(1), '210,00');
+      await tester.enterText(dialogFields.at(2), 'Pago no Pix');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('R\$ 70,00 por bronze'), findsOneWidget);
+      await tester.tap(find.text('Salvar pacote'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Pacote de 3 bronzes'), findsOneWidget);
+      expect(find.text('3 restantes'), findsOneWidget);
+
+      // Volta para lista de Clientes e vê selo do pacote ativo.
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pacote • 3 restantes'), findsOneWidget);
+
+      // Vai para Macas -> Nova maca -> escolhe Helena -> pacote é sugerido automaticamente.
+      Get.find<HomeController>().index.value = 0;
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nova maca'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Escolher cliente'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Pacote (3 restantes)'), findsOneWidget);
+      await tester.tap(find.text('Helena'));
+      await tester.pumpAndSettle();
+      expect(find.text('Usar pacote'), findsOneWidget);
+      expect(find.textContaining('Usará o bronze 1 de 3'), findsOneWidget);
+      expect(find.text('Preço do bronze'), findsNothing);
+
+      // Alternar para Avulso mostra o campo de preço; voltar para Usar pacote oculta.
+      await tester.tap(find.text('Avulso'));
+      await tester.pumpAndSettle();
+      expect(find.text('Preço do bronze'), findsOneWidget);
+      await tester.tap(find.text('Usar pacote'));
+      await tester.pumpAndSettle();
+      expect(find.text('Preço do bronze'), findsNothing);
+
+      // Inicia a maca usando o pacote.
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Iniciar maca'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Pacote 1/3'), findsOneWidget);
+
+      // Conclui a virada e salva o bronze.
+      f.time = f.time.add(const Duration(seconds: 600));
+      f.timers.now.value = f.time;
+      await tester.pump();
+      await tester.tap(find.text('Salvar bronze'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(f.packages.packages.single.usedBronzes, 1);
+      expect(f.packages.packages.single.remainingBronzes, 2);
+
+      // Verifica histórico de Bronzes: receita R$ 210,00 (sem duplicar) e selo Pacote 1/3.
+      Get.find<HomeController>().index.value = 1;
+      await tester.pumpAndSettle();
+      expect(find.text('R\$ 210,00'), findsWidgets);
+      expect(find.text('Pacotes fechados'), findsOneWidget);
+      expect(find.text('Pacote 1/3'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'perfil da cliente com pacote em tela estreita (320px) não transborda e Nova maca permite fechar pacote na hora',
+    (tester) async {
+      screen(tester, const Size(320, 640));
+      await tester.runAsync(() async {
+        f.clients.clients.clear();
+        await f.clients.save(newClient('Isabela'));
+      });
+      final isabela = f.clients.clients.single;
+      f.config.current.value = defaults(turns: 1, seconds: 600);
+      await tester.pumpWidget(const FabiBronze());
+      await tester.pumpAndSettle();
+
+      // Abre Nova maca -> escolhe Isabela (sem pacote) -> fecha pacote direto ali.
+      await tester.ensureVisible(find.text('Nova maca'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nova maca'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Escolher cliente'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Isabela'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fechar pacote para esta cliente'), findsOneWidget);
+      await tester.tap(find.text('Fechar pacote para esta cliente'));
+      await tester.pumpAndSettle();
+
+      final dialogFields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(dialogFields.at(0), '4');
+      await tester.enterText(dialogFields.at(1), '260,00');
+      await tester.tap(find.text('Salvar pacote'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Usar pacote'), findsOneWidget);
+      expect(find.textContaining('Usará o bronze 1 de 4'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Abre perfil de Isabela em 320px com o pacote cadastrado e verifica ausência de overflow.
+      await tester.tap(find.byTooltip('Voltar'));
+      await tester.pumpAndSettle();
+      Get.find<HomeController>().index.value = 3;
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(isabela.name));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(find.text('Pacote de 4 bronzes'), findsOneWidget);
+      expect(find.text('4 restantes'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

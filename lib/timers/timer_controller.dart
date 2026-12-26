@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:agendador_bronzeamento/database/database_helper.dart';
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/config.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
+import 'package:decimal/decimal.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 
@@ -33,6 +35,8 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   }
 
   bool busy(int id) => sessions.any((s) => s.clientId == id);
+  bool usingPackage(int packageId) =>
+      sessions.any((s) => s.packageId == packageId);
 
   String? _clientName(int clientId) => Get.isRegistered<ClientController>()
       ? Get.find<ClientController>().findById(clientId)?.name.trim()
@@ -143,6 +147,9 @@ class TimerController extends GetxController with WidgetsBindingObserver {
   Future<void> syncFromNative() => _serialize(() async {
     if (Get.isRegistered<ClientController>()) {
       await Get.find<ClientController>().fetch();
+    }
+    if (Get.isRegistered<PackageController>()) {
+      await Get.find<PackageController>().fetch();
     }
     await history.fetch();
     sessions.assignAll(await _db.sessions());
@@ -255,39 +262,49 @@ class TimerController extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  Future<void> start(int clientId, Config config) => _serialize(() async {
-    if (!config.valid) {
-      throw const AlertProblem('Confira a duração, as viradas e o preço.');
-    }
-    if (busy(clientId)) {
-      throw const AlertProblem('Esta cliente já está em uma maca.');
-    }
-    await alerts.check(request: true);
-    var bed = 1;
-    while (sessions.any((s) => s.bed == bed)) {
-      bed++;
-    }
-    final time = clock();
-    final durations = config.durations;
-    final firstSeconds = durations.first;
-    final session = await _arm(
-      Session(
-        id: 0,
-        bed: bed,
-        clientId: clientId,
-        seconds: firstSeconds,
-        turns: config.turnArounds,
-        price: config.price,
-        startedAt: time,
-        turn: 1,
-        deadline: time.toUtc().add(Duration(seconds: firstSeconds)),
-        turnDurations: durations,
-      ),
-    );
-    sessions.add(session);
-    sessions.sort((a, b) => a.bed.compareTo(b.bed));
-    _refresh();
-  });
+  Future<void> start(int clientId, Config config, {int? packageId}) =>
+      _serialize(() async {
+        if (!config.valid) {
+          throw const AlertProblem('Confira a duração, as viradas e o preço.');
+        }
+        if (busy(clientId)) {
+          throw const AlertProblem('Esta cliente já está em uma maca.');
+        }
+        if (packageId != null && Get.isRegistered<PackageController>()) {
+          final pkg = Get.find<PackageController>().findById(packageId);
+          if (pkg == null || pkg.clientId != clientId || !pkg.isActive) {
+            throw const AlertProblem(
+              'O pacote selecionado não tem bronzes disponíveis.',
+            );
+          }
+        }
+        await alerts.check(request: true);
+        var bed = 1;
+        while (sessions.any((s) => s.bed == bed)) {
+          bed++;
+        }
+        final time = clock();
+        final durations = config.durations;
+        final firstSeconds = durations.first;
+        final session = await _arm(
+          Session(
+            id: 0,
+            bed: bed,
+            clientId: clientId,
+            seconds: firstSeconds,
+            turns: config.turnArounds,
+            price: packageId != null ? Decimal.zero : config.price,
+            startedAt: time,
+            turn: 1,
+            deadline: time.toUtc().add(Duration(seconds: firstSeconds)),
+            turnDurations: durations,
+            packageId: packageId,
+          ),
+        );
+        sessions.add(session);
+        sessions.sort((a, b) => a.bed.compareTo(b.bed));
+        _refresh();
+      });
 
   Future<void> stop(Session s, {required bool discard}) => _serialize(() async {
     final index = sessions.indexOf(s);
@@ -396,6 +413,11 @@ class TimerController extends GetxController with WidgetsBindingObserver {
       final item = await _db.finish(s);
       sessions.removeAt(index);
       history.recorded(item);
+      if (item.packageId != null &&
+          item.packageSeq != null &&
+          Get.isRegistered<PackageController>()) {
+        Get.find<PackageController>().consumed(item.packageId!);
+      }
     } else {
       final chosen = nextSeconds ?? s.durationForTurn(s.turn + 1);
       if (chosen < 1 || chosen > 86399) {

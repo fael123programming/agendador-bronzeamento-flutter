@@ -1,4 +1,5 @@
 import 'package:agendador_bronzeamento/database/models/bronze.dart';
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
@@ -21,13 +22,18 @@ class _DashboardState extends State<Dashboard> {
   Widget build(BuildContext context) {
     final clients = Get.find<ClientController>();
     final history = Get.find<BronzeController>();
+    final packages = Get.isRegistered<PackageController>()
+        ? Get.find<PackageController>()
+        : null;
     final theme = Theme.of(context);
     return Obx(() {
       final current = DateTime.now().year;
+      final pkgList = packages?.packages.toList() ?? const <BronzePackage>[];
       final years = {
         current,
         ...clients.clients.map((c) => c.since.year),
         ...history.bronzes.map((b) => b.timestamp.year),
+        ...pkgList.map((p) => p.createdAt.year),
       }.toList()..sort((a, b) => b.compareTo(a));
       final year = years.contains(selected) ? selected! : current;
       final totals = List.filled(12, Decimal.zero);
@@ -40,6 +46,11 @@ class _DashboardState extends State<Dashboard> {
           (b) => b.timestamp.year == year,
         )) {
           totals[b.timestamp.month - 1] += metric == 1 ? Decimal.one : b.price;
+        }
+        if (metric == 2) {
+          for (final p in pkgList.where((p) => p.createdAt.year == year)) {
+            totals[p.createdAt.month - 1] += p.price;
+          }
         }
       }
       final sum = totals.reduce((a, b) => a + b);
@@ -81,7 +92,7 @@ class _DashboardState extends State<Dashboard> {
                 subtitle: const [
                   'Novos cadastros',
                   'Atendimentos salvos',
-                  'Total dos bronzes',
+                  'Avulsos e pacotes fechados',
                 ][metric],
               ),
               const SizedBox(height: 20),

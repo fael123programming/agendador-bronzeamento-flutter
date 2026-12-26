@@ -5,6 +5,7 @@ import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/clients/widgets/phone_number_input/br_phone_number_formatter.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -215,6 +216,15 @@ class _ClientDetailsState extends State<ClientDetails> {
                 icon: const Icon(Icons.check_rounded),
                 label: const Text('Salvar cliente'),
               ),
+              if (widget.client != null) ...[
+                const SizedBox(height: 28),
+                const Divider(),
+                const SizedBox(height: 16),
+                ClientPackagesSection(
+                  clientId: widget.client!.id,
+                  clientName: widget.client!.name,
+                ),
+              ],
             ],
           ),
         ),

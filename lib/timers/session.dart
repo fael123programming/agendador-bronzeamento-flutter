@@ -93,6 +93,7 @@ class Session {
     required this.turn,
     required this.deadline,
     List<int>? turnDurations,
+    this.packageId,
   }) : turnDurations = List.unmodifiable(
          turnDurations != null && turnDurations.length == turns
              ? turnDurations
@@ -105,6 +106,7 @@ class Session {
   // Um prazo nulo indica que a atendente encerrou a virada antes da hora.
   final DateTime? deadline;
   final List<int> turnDurations;
+  final int? packageId;
 
   bool get last => turn == turns;
   int get alarmId => id * maxTurns + turn;
@@ -153,6 +155,7 @@ class Session {
       turn: number,
       deadline: end,
       turnDurations: nextDurations,
+      packageId: packageId,
     );
   }
 
@@ -172,6 +175,7 @@ class Session {
       turn: turn,
       deadline: deadline,
       turnDurations: updated,
+      packageId: packageId,
     );
   }
 
@@ -192,6 +196,7 @@ class Session {
       turn: turn,
       deadline: end,
       turnDurations: updated,
+      packageId: packageId,
     );
   }
 
@@ -205,6 +210,7 @@ class Session {
     'turn': turn,
     'deadline': deadline?.microsecondsSinceEpoch,
     'turnDurations': encodeTurnDurations(turnDurations),
+    'packageId': packageId,
   };
 
   factory Session.fromMap(Map<String, Object?> row) {
@@ -232,6 +238,7 @@ class Session {
               isUtc: true,
             ),
       turnDurations: parsedDurations,
+      packageId: row['packageId'] as int?,
     );
   }
 }

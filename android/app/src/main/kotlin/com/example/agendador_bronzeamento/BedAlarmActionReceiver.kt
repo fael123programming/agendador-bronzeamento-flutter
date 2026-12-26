@@ -97,7 +97,14 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
 
             val hasSessionDurations = hasColumn(db, "ActiveSession", "turnDurations")
             if (!hasSessionDurations) return
-            val row = loadSession(db, sessionId, expectedTurn, hasSessionDurations) ?: return
+            val hasSessionPackageId = hasColumn(db, "ActiveSession", "packageId")
+            val row = loadSession(
+                db,
+                sessionId,
+                expectedTurn,
+                hasSessionDurations,
+                hasSessionPackageId,
+            ) ?: return
             if (row.deadline == null || row.deadline != expectedDeadline || row.turn >= row.turns) {
                 return
             }
@@ -175,8 +182,19 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
             db.execSQL("PRAGMA foreign_keys = ON")
 
             val hasSessionDurations = hasColumn(db, "ActiveSession", "turnDurations")
+            val hasSessionPackageId = hasColumn(db, "ActiveSession", "packageId")
             val hasBronzeDurations = hasColumn(db, "Bronze", "turnDurations")
-            val row = loadSession(db, sessionId, expectedTurn, hasSessionDurations) ?: return
+            val hasBronzePackageCols = hasColumn(db, "Bronze", "packageId") &&
+                hasColumn(db, "Bronze", "packageSeq") &&
+                hasColumn(db, "Bronze", "packageTotal")
+            val hasPackageTable = hasTable(db, "BronzePackage")
+            val row = loadSession(
+                db,
+                sessionId,
+                expectedTurn,
+                hasSessionDurations,
+                hasSessionPackageId,
+            ) ?: return
             if (row.deadline == null || row.deadline != expectedDeadline) return
             val isLast = row.turn == row.turns
             if ((action == "finish" && !isLast) || (action == "next" && isLast)) return
@@ -185,6 +203,9 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
             val clientName = loadClientName(db, row.clientId)
 
             if (action == "finish") {
+                var usedPackageId: Int? = null
+                var packageSeq: Int? = null
+                var packageTotal: Int? = null
                 db.beginTransaction()
                 try {
                     val removed = db.delete(
@@ -193,6 +214,31 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
                         arrayOf(sessionId.toString(), expectedTurn.toString()),
                     )
                     if (removed != 1) return
+                    val pkgId = row.packageId
+                    if (pkgId != null && hasPackageTable) {
+                        db.rawQuery(
+                            "SELECT totalBronzes, usedBronzes FROM BronzePackage WHERE id = ? LIMIT 1",
+                            arrayOf(pkgId.toString()),
+                        ).use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val total = cursor.getInt(0)
+                                val used = cursor.getInt(1)
+                                usedPackageId = pkgId
+                                if (used < total) {
+                                    val updatedPkg = db.compileStatement(
+                                        "UPDATE BronzePackage SET usedBronzes = usedBronzes + 1 WHERE id = ? AND usedBronzes < totalBronzes",
+                                    ).use { stmt ->
+                                        stmt.bindLong(1, pkgId.toLong())
+                                        stmt.executeUpdateDelete()
+                                    }
+                                    if (updatedPkg == 1) {
+                                        packageSeq = used + 1
+                                        packageTotal = total
+                                    }
+                                }
+                            }
+                        }
+                    }
                     val avgSecs = (durations.sum().toDouble() / row.turns)
                         .roundToInt()
                         .coerceIn(1, 86399)
@@ -205,6 +251,11 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
                         put("timestamp", row.startedAt.replaceFirst('T', ' '))
                         if (hasBronzeDurations) {
                             put("turnDurations", durations.joinToString(","))
+                        }
+                        if (hasBronzePackageCols) {
+                            if (usedPackageId != null) put("packageId", usedPackageId)
+                            if (packageSeq != null) put("packageSeq", packageSeq)
+                            if (packageTotal != null) put("packageTotal", packageTotal)
                         }
                     }
                     check(db.insertOrThrow("Bronze", null, bronzeValues) > 0)
@@ -220,11 +271,18 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
                 alarms.cancel(alarmId)
                 val version = BedAlarmSync.bump(context)
                 MainActivity.notifySessionsChanged(version)
+                val finishBody = when {
+                    packageSeq != null && packageTotal != null && packageSeq == packageTotal ->
+                        "Bronze salvo — pacote concluído ($packageSeq/$packageTotal)."
+                    packageSeq != null && packageTotal != null ->
+                        "Bronze salvo no histórico (Pacote $packageSeq/$packageTotal)."
+                    else -> "Bronze salvo no histórico."
+                }
                 showConfirmation(
                     context = context,
                     bed = row.bed,
                     clientName = clientName,
-                    body = "Bronze salvo no histórico.",
+                    body = finishBody,
                 )
             } else {
                 val alarmManager = context.getSystemService(AlarmManager::class.java)
@@ -331,7 +389,14 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
         val startedAt: String,
         val deadline: Long?,
         val turnDurations: String?,
+        val packageId: Int?,
     )
+
+    private fun hasTable(db: SQLiteDatabase, table: String): Boolean =
+        db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf(table),
+        ).use { it.moveToFirst() }
 
     private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
         db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
@@ -381,15 +446,13 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
         sessionId: Int,
         expectedTurn: Int,
         hasDurations: Boolean,
+        hasPackageId: Boolean,
     ): SessionRow? {
-        val columns = if (hasDurations) {
-            "bed, clientId, seconds, turns, turn, price, startedAt, deadline, turnDurations"
-        } else {
-            "bed, clientId, seconds, turns, turn, price, startedAt, deadline, NULL"
-        }
+        val durationCol = if (hasDurations) "turnDurations" else "NULL"
+        val packageCol = if (hasPackageId) "packageId" else "NULL"
         db.rawQuery(
             """
-            SELECT $columns
+            SELECT bed, clientId, seconds, turns, turn, price, startedAt, deadline, $durationCol, $packageCol
             FROM ActiveSession
             WHERE id = ? AND turn = ?
             """.trimIndent(),
@@ -406,6 +469,7 @@ class BedAlarmActionReceiver : BroadcastReceiver() {
                 startedAt = cursor.getString(6),
                 deadline = if (cursor.isNull(7)) null else cursor.getLong(7),
                 turnDurations = if (cursor.isNull(8)) null else cursor.getString(8),
+                packageId = if (cursor.isNull(9)) null else cursor.getInt(9),
             )
         }
     }

@@ -1,3 +1,4 @@
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
@@ -43,9 +44,25 @@ class BedCard extends StatelessWidget {
           );
           if (accepted) await timers.stop(s, discard: discard);
         } else {
+          final pkg =
+              s.last &&
+                  s.packageId != null &&
+                  Get.isRegistered<PackageController>()
+              ? Get.find<PackageController>().findById(s.packageId!)
+              : null;
           await timers.advance(s);
           if (s.last && context.mounted) {
-            message(context, 'Bronze salvo no histórico.');
+            if (pkg != null) {
+              final nextSeq = (pkg.usedBronzes + 1).clamp(1, pkg.totalBronzes);
+              message(
+                context,
+                nextSeq >= pkg.totalBronzes
+                    ? 'Bronze salvo — pacote concluído ($nextSeq/${pkg.totalBronzes})!'
+                    : 'Bronze salvo (Pacote $nextSeq/${pkg.totalBronzes}).',
+              );
+            } else {
+              message(context, 'Bronze salvo no histórico.');
+            }
           }
         }
       } catch (error) {
@@ -96,6 +113,15 @@ class BedCard extends StatelessWidget {
                 ? TurnPreset.defaultCadeiraSeconds
                 : TurnPreset.defaultMacaSeconds);
       final quickChips = stagePresetSeconds.toList()..sort();
+      final activePkg =
+          s.packageId != null && Get.isRegistered<PackageController>()
+          ? Get.find<PackageController>().findById(s.packageId!)
+          : null;
+      final packageTag = s.packageId == null
+          ? null
+          : activePkg == null
+          ? 'Pacote'
+          : 'Pacote ${(activePkg.usedBronzes + 1).clamp(1, activePkg.totalBronzes)}/${activePkg.totalBronzes}';
 
       return Card(
         child: Padding(
@@ -111,12 +137,37 @@ class BedCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'MACA ${s.bed.toString().padLeft(2, "0")}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: scheme.primary,
-                            letterSpacing: 1.1,
-                          ),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 2,
+                          children: [
+                            Text(
+                              'MACA ${s.bed.toString().padLeft(2, "0")}',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: scheme.primary,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                            if (packageTag != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  packageTag,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: scheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         Text(
                           client.name,

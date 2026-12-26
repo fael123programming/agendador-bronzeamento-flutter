@@ -1,9 +1,11 @@
+import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/utils/sender.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/bronzes/bronzes.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -156,6 +158,65 @@ class _ClientsState extends State<Clients> {
                                     const Icon(Icons.chevron_right),
                                   ],
                                 ),
+                                if (Get.isRegistered<PackageController>())
+                                  Obx(() {
+                                    final remaining =
+                                        Get.find<PackageController>()
+                                            .remainingForClient(client.id);
+                                    if (remaining <= 0) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final scheme = Theme.of(
+                                      context,
+                                    ).colorScheme;
+                                    return Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(top: 10),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: scheme.primaryContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              20,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.loyalty_outlined,
+                                                size: 14,
+                                                color:
+                                                    scheme.onPrimaryContainer,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Flexible(
+                                                child: Text(
+                                                  'Pacote • ${remainingLabel(remaining)}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall
+                                                      ?.copyWith(
+                                                        color: scheme
+                                                            .onPrimaryContainer,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
                                 const SizedBox(height: 6),
                                 Row(
                                   children: [
