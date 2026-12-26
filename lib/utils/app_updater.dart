@@ -44,12 +44,14 @@ class ApkAsset {
     required this.url,
     required this.sha256,
     required this.size,
+    this.build,
   });
 
   final String abi;
   final String url;
   final String sha256;
   final int size;
+  final int? build;
 }
 
 class AppRelease {
@@ -89,6 +91,8 @@ class AppRelease {
       final url = (data['url'] as String? ?? '').trim();
       final sha256 = (data['sha256'] as String? ?? '').trim().toLowerCase();
       final size = (data['size'] as num?)?.toInt() ?? 0;
+      final rawBuild = (data['build'] as num?)?.toInt();
+      final apkBuild = (rawBuild != null && rawBuild > 0) ? rawBuild : null;
       final uri = Uri.tryParse(url);
       if (uri == null ||
           !isTrustedUpdateUri(uri) ||
@@ -96,7 +100,13 @@ class AppRelease {
           size <= 0) {
         continue;
       }
-      apks[abi] = ApkAsset(abi: abi, url: url, sha256: sha256, size: size);
+      apks[abi] = ApkAsset(
+        abi: abi,
+        url: url,
+        sha256: sha256,
+        size: size,
+        build: apkBuild,
+      );
     }
     if (apks.isEmpty) {
       throw const FormatException('Nenhum APK válido no manifesto');
@@ -277,8 +287,11 @@ class UpdateController extends GetxController {
       }
       final release = AppRelease.parse(decoded);
       final asset = release.pickFor(current.abis);
-      if (release.build > current.build && asset != null) {
-        final changed = available.value?.build != release.build;
+      final targetBuild = asset?.build ?? release.build;
+      if (asset != null && targetBuild > current.build) {
+        final changed =
+            available.value?.version != release.version ||
+            available.value?.build != release.build;
         available.value = release;
         if (!silent || changed) dismissed.value = false;
         return UpdateCheckResult.available;

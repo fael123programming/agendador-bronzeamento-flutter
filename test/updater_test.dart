@@ -181,6 +181,75 @@ void main() {
     expect(await offline.check(), UpdateCheckResult.failed);
   });
 
+  test('UpdateController compara versionCode específico por ABI sem loop', () async {
+    final splitManifest = jsonEncode({
+      'version': '2.5.1',
+      'build': 4046,
+      'baseBuild': 46,
+      'notes': 'Correção de atualização por ABI.',
+      'apks': {
+        'arm64-v8a': {
+          'url':
+              'https://github.com/fael123programming/agendador-bronzeamento-flutter/releases/download/v2.5.1/fabi-bronze-2.5.1-arm64-v8a.apk',
+          'sha256': _hashA,
+          'size': 17800000,
+          'build': 2046,
+        },
+        'armeabi-v7a': {
+          'url':
+              'https://github.com/fael123programming/agendador-bronzeamento-flutter/releases/download/v2.5.1/fabi-bronze-2.5.1-armeabi-v7a.apk',
+          'sha256': _hashB,
+          'size': 15100000,
+          'build': 1046,
+        },
+      },
+    });
+
+    // Aparelho arm64-v8a na 2.4.0 (versionCode 2044) detecta 2.5.1 (2046).
+    final fromOld = UpdateController(
+      platform: _FakeUpdatePlatform(
+        const InstalledApp(
+          version: '2.4.0',
+          build: 2044,
+          abis: ['arm64-v8a', 'armeabi-v7a'],
+          updatesDir: '',
+        ),
+      ),
+      fetchManifest: (_) async => splitManifest,
+    );
+    expect(await fromOld.check(), UpdateCheckResult.available);
+    expect(fromOld.matchingApk?.build, 2046);
+
+    // Após atualizar para 2.5.1 (versionCode 2046), não entra em loop apesar do
+    // campo global build=4046.
+    final updatedArm64 = UpdateController(
+      platform: _FakeUpdatePlatform(
+        const InstalledApp(
+          version: '2.5.1',
+          build: 2046,
+          abis: ['arm64-v8a', 'armeabi-v7a'],
+          updatesDir: '',
+        ),
+      ),
+      fetchManifest: (_) async => splitManifest,
+    );
+    expect(await updatedArm64.check(), UpdateCheckResult.upToDate);
+
+    // Mesmo comportamento em armeabi-v7a (versionCode 1046).
+    final updatedV7a = UpdateController(
+      platform: _FakeUpdatePlatform(
+        const InstalledApp(
+          version: '2.5.1',
+          build: 1046,
+          abis: ['armeabi-v7a'],
+          updatesDir: '',
+        ),
+      ),
+      fetchManifest: (_) async => splitManifest,
+    );
+    expect(await updatedV7a.check(), UpdateCheckResult.upToDate);
+  });
+
   test('verificações concorrentes compartilham a requisição e erro no instalador limpa o APK', () async {
     final dir = await Directory.systemTemp.createTemp('fabi_update_race');
     addTearDown(() => dir.delete(recursive: true));

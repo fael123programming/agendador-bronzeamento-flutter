@@ -137,6 +137,34 @@ jobs:
           out_dir = pathlib.Path("release_assets")
           apks = {}
 
+          # O Flutter com --split-per-abi gera versionCodes distintos por ABI
+          # (ex.: armeabi-v7a=+1000, arm64-v8a=+2000, x86_64=+4000). Lemos o
+          # versionCode real de cada APK em output-metadata.json para comparar
+          # exatamente com o versionCode instalado no aparelho.
+          abi_version_codes = {}
+          for meta_path in (
+              pathlib.Path("build/app/outputs/apk/release/output-metadata.json"),
+              pathlib.Path("build/app/outputs/flutter-apk/output-metadata.json"),
+          ):
+              if not meta_path.is_file():
+                  continue
+              meta = json.loads(meta_path.read_text(encoding="utf-8"))
+              for element in meta.get("elements", []):
+                  vc = element.get("versionCode")
+                  if not isinstance(vc, int) or vc <= 0:
+                      continue
+                  for flt in element.get("filters", []):
+                      if flt.get("filterType") == "ABI" and flt.get("value"):
+                          abi_version_codes[flt["value"]] = vc
+              if abi_version_codes:
+                  break
+
+          fallback_offsets = {
+              "armeabi-v7a": 1000,
+              "arm64-v8a": 2000,
+              "x86_64": 4000,
+          }
+
           for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
               apk = out_dir / f"fabi-bronze-{version}-{abi}.apk"
               if not apk.is_file():
@@ -145,10 +173,12 @@ jobs:
               with apk.open("rb") as f:
                   for chunk in iter(lambda: f.read(65536), b""):
                       h.update(chunk)
+              apk_build = abi_version_codes.get(abi, build + fallback_offsets[abi])
               apks[abi] = {
                   "url": f"https://github.com/{repo}/releases/download/{tag}/{apk.name}",
                   "sha256": h.hexdigest(),
                   "size": apk.stat().st_size,
+                  "build": apk_build,
               }
 
           if not apks:
@@ -156,7 +186,10 @@ jobs:
 
           manifest = {
               "version": version,
-              "build": build,
+              # Mantém build global >= maior versionCode por ABI para que
+              # versões anteriores (como 2.4.0) também detectem a atualização.
+              "build": max(item["build"] for item in apks.values()),
+              "baseBuild": build,
               "notes": notes,
               "apks": apks,
           }
