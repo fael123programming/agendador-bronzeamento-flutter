@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Baixar repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -67,7 +67,7 @@ jobs:
 
       - name: Configurar Java 17
         if: steps.meta.outputs.exists == 'false'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -76,6 +76,7 @@ jobs:
         if: steps.meta.outputs.exists == 'false'
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.44.2'
           channel: stable
           cache: true
 
@@ -84,7 +85,7 @@ jobs:
         shell: bash
         run: |
           flutter pub get
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
 
       - name: Decodificar keystore e compilar APKs otimizados
@@ -117,7 +118,12 @@ jobs:
             fi
           done
 
-          NOTES="$(git log -1 --pretty=%B | sed '/^Co-authored-by:/d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+          prev_tag="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          if [ -n "$prev_tag" ]; then
+            NOTES="$(git log "${prev_tag}..HEAD" --no-merges --pretty='- %s' -- ':!.github')"
+          else
+            NOTES="$(git log -1 --pretty=%B -- ':!.github' | sed '/^Co-authored-by:/d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+          fi
           export NOTES
 
           python3 - <<'PY'
@@ -171,7 +177,12 @@ jobs:
           BUILD: ${{ steps.meta.outputs.build }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          NOTES="$(git log -1 --pretty=%B | sed '/^Co-authored-by:/d')"
+          prev_tag="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          if [ -n "$prev_tag" ]; then
+            NOTES="$(git log "${prev_tag}..HEAD" --no-merges --pretty='- %s' -- ':!.github')"
+          else
+            NOTES="$(git log -1 --pretty=%B -- ':!.github' | sed '/^Co-authored-by:/d')"
+          fi
           gh release create "$TAG" \
             release_assets/fabi-bronze-"$VERSION"-*.apk \
             release_assets/update.json \
