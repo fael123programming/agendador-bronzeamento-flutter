@@ -4,19 +4,21 @@ import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:decimal/decimal.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
-Future<BronzePackage?> showPackageDialog(
+/// Cadastro e edição de um pacote. Devolve o pacote salvo.
+Future<BronzePackage?> openPackageForm(
   BuildContext context, {
   required int clientId,
   required String clientName,
   BronzePackage? existing,
   int minTotal = 1,
-}) => showDialog<BronzePackage>(
-  context: context,
-  builder: (_) => _PackageDialog(
+}) => openPage<BronzePackage>(
+  context,
+  _PackageForm(
     clientId: clientId,
     clientName: clientName,
     existing: existing,
@@ -27,8 +29,8 @@ Future<BronzePackage?> showPackageDialog(
 String remainingLabel(int remaining) =>
     remaining == 1 ? '1 restante' : '$remaining restantes';
 
-class _PackageDialog extends StatefulWidget {
-  const _PackageDialog({
+class _PackageForm extends StatefulWidget {
+  const _PackageForm({
     required this.clientId,
     required this.clientName,
     this.existing,
@@ -41,10 +43,10 @@ class _PackageDialog extends StatefulWidget {
   final int minTotal;
 
   @override
-  State<_PackageDialog> createState() => _PackageDialogState();
+  State<_PackageForm> createState() => _PackageFormState();
 }
 
-class _PackageDialogState extends State<_PackageDialog> {
+class _PackageFormState extends State<_PackageForm> {
   final form = GlobalKey<FormState>();
   late final TextEditingController qtyController = TextEditingController(
     text: widget.existing?.totalBronzes.toString() ?? '',
@@ -60,8 +62,21 @@ class _PackageDialogState extends State<_PackageDialog> {
   late final TextEditingController notesController = TextEditingController(
     text: widget.existing?.observations ?? '',
   );
+  late final List<String> initial;
   bool saving = false;
   String? error;
+
+  List<String> get _values => [
+    qtyController.text,
+    priceController.text,
+    notesController.text,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    initial = _values;
+  }
 
   @override
   void dispose() {
@@ -77,7 +92,7 @@ class _PackageDialogState extends State<_PackageDialog> {
   Future<void> _save() async {
     if (saving) return;
     setState(() => error = null);
-    if (!form.currentState!.validate()) return;
+    if (!validateForm(form)) return;
     final qty = _qty;
     final price = _price;
     if (qty == null || price == null) return;
@@ -98,7 +113,7 @@ class _PackageDialogState extends State<_PackageDialog> {
               clearObservations: notesController.text.trim().isEmpty,
             );
       final saved = await Get.find<PackageController>().save(pkg);
-      if (mounted) Navigator.pop(context, saved);
+      if (mounted) closePage(context, saved);
     } on ArgumentError catch (e) {
       if (mounted) {
         setState(() {
@@ -129,67 +144,59 @@ class _PackageDialogState extends State<_PackageDialog> {
         if (n >= widget.minTotal) n,
     ];
 
-    return AlertDialog(
-      scrollable: true,
-      title: Text(widget.existing == null ? 'Novo pacote' : 'Editar pacote'),
-      content: Form(
-        key: form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.clientName,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 14),
-            if (quickCounts.isNotEmpty) ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final n in quickCounts)
-                    ChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text('$n bronzes'),
-                      selected: qty == n,
-                      onSelected: (_) => setState(() {
-                        qtyController.text = '$n';
-                      }),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
+    return FormPage(
+      form: form,
+      title: widget.existing == null ? 'Novo pacote' : 'Editar pacote',
+      changed: () => !listEquals(_values, initial),
+      onChanged: () => setState(() {}),
+      saving: saving,
+      error: error,
+      action: 'Salvar pacote',
+      onAction: _save,
+      children: [
+        Text(widget.clientName, style: theme.textTheme.titleLarge),
+        if (quickCounts.isNotEmpty)
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final n in quickCounts)
+                ChoiceChip(
+                  label: Text('$n bronzes'),
+                  selected: qty == n,
+                  onSelected: (_) => qtyController.text = '$n',
+                ),
             ],
-            TextFormField(
-              controller: qtyController,
-              autofocus: widget.existing == null,
-              selectAllOnFocus: true,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.next,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(3),
-              ],
-              decoration: InputDecoration(
-                labelText: 'Quantidade de bronzes',
-                prefixIcon: const Icon(Icons.wb_sunny_outlined),
-                helperText: widget.minTotal > 1
-                    ? 'Mínimo ${widget.minTotal} (já usados ou em maca)'
-                    : null,
-              ),
-              onChanged: (_) => setState(() {}),
-              validator: (s) {
-                final n = int.tryParse((s ?? '').trim());
-                if (n == null || n < widget.minTotal || n > 999) {
-                  return 'Informe entre ${widget.minTotal} e 999.';
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 14),
+          ),
+        TextFormField(
+          controller: qtyController,
+          autofocus: widget.existing == null,
+          selectAllOnFocus: true,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.next,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(3),
+          ],
+          decoration: InputDecoration(
+            labelText: 'Quantidade de bronzes',
+            prefixIcon: const Icon(Icons.wb_sunny_outlined),
+            helperText: widget.minTotal > 1
+                ? 'Mínimo ${widget.minTotal} (já usados ou em maca)'
+                : null,
+          ),
+          validator: (s) {
+            final n = int.tryParse((s ?? '').trim());
+            if (n == null || n < widget.minTotal || n > 999) {
+              return 'Informe entre ${widget.minTotal} e 999.';
+            }
+            return null;
+          },
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
             TextFormField(
               controller: priceController,
               selectAllOnFocus: true,
@@ -199,58 +206,37 @@ class _PackageDialogState extends State<_PackageDialog> {
               textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
                 labelText: 'Valor do pacote',
+                prefixIcon: Icon(Icons.payments_outlined),
                 prefixText: 'R\$ ',
                 hintText: '0,00',
               ),
-              onChanged: (_) => setState(() {}),
               validator: (s) => parsePrice(s ?? '') == null
                   ? 'Informe um valor entre 0 e 99.999.999,99.'
                   : null,
             ),
-            if (perBronze != null) ...[
-              const SizedBox(height: 8),
+            // Fora do campo: a mensagem de erro tomaria o lugar.
+            if (perBronze != null)
               Text(
                 'Equivale a ${money(perBronze)} por bronze',
-                style: theme.textTheme.bodySmall?.copyWith(
+                style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            ],
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: notesController,
-              textCapitalization: TextCapitalization.sentences,
-              maxLength: 120,
-              minLines: 1,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Observação (opcional)',
-                hintText: 'Ex.: Pago no Pix, validade 60 dias',
-                counterText: '',
-              ),
-              onFieldSubmitted: (_) => _save(),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                error!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('Voltar'),
-        ),
-        FilledButton(
-          onPressed: saving ? null : _save,
-          child: Text(saving ? 'Salvando…' : 'Salvar pacote'),
+        TextFormField(
+          controller: notesController,
+          textCapitalization: TextCapitalization.sentences,
+          maxLength: 120,
+          minLines: 3,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            labelText: 'Observação (opcional)',
+            hintText: 'Ex.: Pago no Pix, validade 60 dias',
+            alignLabelWithHint: true,
+            counterText: '',
+          ),
         ),
       ],
     );
@@ -285,7 +271,7 @@ class ClientPackagesSection extends StatelessWidget {
       final minTotal = existing == null
           ? 1
           : (existing.usedBronzes + reserved).clamp(1, 999);
-      final saved = await showPackageDialog(
+      final saved = await openPackageForm(
         context,
         clientId: clientId,
         clientName: clientName,

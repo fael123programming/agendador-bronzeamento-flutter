@@ -52,16 +52,80 @@ IconData turnStageIcon(TurnStage stage) => switch (stage) {
   TurnStage.brucos => Icons.airline_seat_flat_outlined,
 };
 
-Future<int?> showTurnDurationDialog(
+/// Horas, minutos e segundos lado a lado.
+class TimeFields extends StatelessWidget {
+  const TimeFields({
+    super.key,
+    required this.parts,
+    this.autofocus = false,
+    this.onDone,
+  });
+  final List<TextEditingController> parts;
+
+  /// Abre já nos minutos, que quase sempre é o que muda.
+  final bool autofocus;
+
+  /// Chamado ao concluir pelo teclado, quando este é o último campo.
+  final VoidCallback? onDone;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 12,
+    children: [
+      for (final (i, label) in const ['Horas', 'Min', 'Seg'].indexed)
+        Expanded(
+          child: TextFormField(
+            controller: parts[i],
+            autofocus: autofocus && i == 1,
+            selectAllOnFocus: true,
+            style: Theme.of(context).textTheme.headlineSmall,
+            textInputAction: i == 2 && onDone != null
+                ? TextInputAction.done
+                : TextInputAction.next,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(2),
+            ],
+            // O número é grande; vazio, o nome do campo não caberia no lugar.
+            decoration: InputDecoration(
+              labelText: label,
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+            ),
+            onFieldSubmitted: i == 2 && onDone != null
+                ? (_) => onDone!()
+                : null,
+            validator: (s) {
+              final n = int.tryParse(s ?? '');
+              final max = i == 0 ? 23 : 59;
+              if (n == null || n > max) return '0 a $max';
+              if (i == 0 && parts.every((p) => int.tryParse(p.text) == 0)) {
+                return 'Tempo zero';
+              }
+              return null;
+            },
+          ),
+        ),
+    ],
+  );
+}
+
+/// Escolha do tempo de uma virada. Devolve os segundos. A etapa vai no corpo
+/// da tela: o nome é longo demais para a barra do topo.
+Future<int?> openTurnDurationForm(
   BuildContext context, {
   required String title,
+  required String? step,
   required int initialSeconds,
   required TurnPresetKind kind,
   List<TurnPreset> stagePresets = const [],
-}) => showDialog<int>(
-  context: context,
-  builder: (_) => _TurnDurationDialog(
+}) => openPage<int>(
+  context,
+  _TurnDurationForm(
     title: title,
+    step: step,
     initialSeconds: initialSeconds,
     kind: kind,
     stagePresets: stagePresets,
@@ -295,11 +359,10 @@ class _SessionFieldsState extends State<SessionFields> {
     final step = TurnStep.forTurn(turnNumber);
     final kind = TurnStep.kindForTurn(turnNumber);
     final presets = _presetsFor(kind);
-    final chosen = await showTurnDurationDialog(
+    final chosen = await openTurnDurationForm(
       context,
-      title: step == null
-          ? 'Virada $turnNumber'
-          : 'Virada $turnNumber • ${step.label}',
+      title: 'Virada $turnNumber',
+      step: step?.label,
       initialSeconds: turnDurations[turnNumber - 1],
       kind: kind,
       stagePresets: presets,
@@ -585,24 +648,26 @@ class _TurnScheduleList extends StatelessWidget {
   }
 }
 
-class _TurnDurationDialog extends StatefulWidget {
-  const _TurnDurationDialog({
+class _TurnDurationForm extends StatefulWidget {
+  const _TurnDurationForm({
     required this.title,
+    required this.step,
     required this.initialSeconds,
     required this.kind,
     required this.stagePresets,
   });
 
   final String title;
+  final String? step;
   final int initialSeconds;
   final TurnPresetKind kind;
   final List<TurnPreset> stagePresets;
 
   @override
-  State<_TurnDurationDialog> createState() => _TurnDurationDialogState();
+  State<_TurnDurationForm> createState() => _TurnDurationFormState();
 }
 
-class _TurnDurationDialogState extends State<_TurnDurationDialog> {
+class _TurnDurationFormState extends State<_TurnDurationForm> {
   final form = GlobalKey<FormState>();
   late final List<TextEditingController> parts = [
     TextEditingController(text: (widget.initialSeconds ~/ 3600).toString()),
@@ -621,11 +686,9 @@ class _TurnDurationDialogState extends State<_TurnDurationDialog> {
   }
 
   void _applyPreset(int seconds) {
-    setState(() {
-      parts[0].text = (seconds ~/ 3600).toString();
-      parts[1].text = ((seconds % 3600) ~/ 60).toString();
-      parts[2].text = (seconds % 60).toString();
-    });
+    parts[0].text = (seconds ~/ 3600).toString();
+    parts[1].text = ((seconds % 3600) ~/ 60).toString();
+    parts[2].text = (seconds % 60).toString();
   }
 
   int? get _parsed {
@@ -639,9 +702,9 @@ class _TurnDurationDialogState extends State<_TurnDurationDialog> {
   }
 
   void _confirm() {
-    if (!form.currentState!.validate()) return;
+    if (!validateForm(form)) return;
     final value = _parsed;
-    if (value != null) Navigator.pop(context, value);
+    if (value != null) closePage(context, value);
   }
 
   @override
@@ -652,73 +715,29 @@ class _TurnDurationDialogState extends State<_TurnDurationDialog> {
         : (widget.kind == TurnPresetKind.cadeira
               ? TurnPreset.defaultCadeiraSeconds
               : TurnPreset.defaultMacaSeconds);
-    return AlertDialog(
-      scrollable: true,
-      title: Text(widget.title),
-      content: Form(
-        key: form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FormPage(
+      form: form,
+      title: widget.title,
+      changed: () => current != widget.initialSeconds,
+      onChanged: () => setState(() {}),
+      action: 'Aplicar',
+      onAction: _confirm,
+      children: [
+        if (widget.step case final step?)
+          Text(step, style: Theme.of(context).textTheme.titleLarge),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final secs in presetSeconds)
-                  ChoiceChip(
-                    label: Text(formatTurnDuration(secs)),
-                    selected: current == secs,
-                    onSelected: (_) => _applyPreset(secs),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, label) in const ['Horas', 'Min', 'Seg'].indexed) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: TextFormField(
-                      controller: parts[i],
-                      selectAllOnFocus: true,
-                      textInputAction: i == 2
-                          ? TextInputAction.done
-                          : TextInputAction.next,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(2),
-                      ],
-                      decoration: InputDecoration(labelText: label),
-                      onChanged: (_) => setState(() {}),
-                      onFieldSubmitted: (_) => _confirm(),
-                      validator: (s) {
-                        final n = int.tryParse(s ?? '');
-                        final max = i == 0 ? 23 : 59;
-                        if (n == null || n > max) return '0 a $max';
-                        if (i == 0 &&
-                            parts.every((p) => int.tryParse(p.text) == 0)) {
-                          return 'Tempo zero';
-                        }
-                        return null;
-                      },
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            for (final secs in presetSeconds)
+              ChoiceChip(
+                label: Text(formatTurnDuration(secs)),
+                selected: current == secs,
+                onSelected: (_) => _applyPreset(secs),
+              ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Voltar'),
-        ),
-        FilledButton(onPressed: _confirm, child: const Text('Aplicar')),
+        TimeFields(parts: parts, onDone: _confirm),
       ],
     );
   }

@@ -6,6 +6,7 @@ import 'package:agendador_bronzeamento/marketing/ad_copy_bank.dart';
 import 'package:agendador_bronzeamento/marketing/ad_exporter.dart';
 import 'package:agendador_bronzeamento/marketing/ad_models.dart';
 import 'package:agendador_bronzeamento/marketing/weather_forecast.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_canvas.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_editor_page.dart';
 import 'package:agendador_bronzeamento/views/marketing/ads_page.dart';
@@ -295,11 +296,11 @@ void main() {
       await tester.tap(find.text('Editar textos'));
       await tester.pumpAndSettle();
       final fields = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(FormPage),
         matching: find.byType(TextFormField),
       );
       await tester.enterText(fields.at(1), 'Marquinha perfeita nesta segunda!');
-      await tester.tap(find.text('Aplicar'));
+      await tester.tap(find.text('Salvar textos'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );

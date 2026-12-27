@@ -176,6 +176,10 @@ class AdController extends GetxController {
         highlight: copy.highlight,
       );
 
+  /// Grava só os textos: o clima pode ter chegado enquanto eram digitados.
+  Future<void> setTexts(DayAdDraft draft, AdCopyTemplate copy) =>
+      updateDraft(_withCopy(_latest(draft), copy));
+
   /// Troca a arte do dia entre o anúncio normal e o aviso de que não haverá
   /// atendimento. `copyIndex` guarda a frase normal, que volta ao reabrir. A
   /// mensagem passa a ser outra, então o dia volta a ficar por publicar.

@@ -5,7 +5,7 @@ import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_page.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
-import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
+import 'package:agendador_bronzeamento/views/packages/packages.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';

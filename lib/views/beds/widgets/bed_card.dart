@@ -269,9 +269,10 @@ class _NextAction extends StatelessWidget {
                   ),
                   selected: custom,
                   onSelected: (_) async {
-                    final chosen = await showTurnDurationDialog(
+                    final chosen = await openTurnDurationForm(
                       context,
-                      title: 'Próxima virada • ${next.label}',
+                      title: 'Próxima virada',
+                      step: next.label,
                       initialSeconds: nextSeconds,
                       kind: next.presetKind,
                       stagePresets: saved,
@@ -497,9 +498,10 @@ class _BedSheetState extends State<_BedSheet> {
   Future<void> _editUpcoming(Session s, int turn) async {
     final step = TurnStep.forTurn(turn);
     final kind = TurnStep.kindForTurn(turn);
-    final chosen = await showTurnDurationDialog(
+    final chosen = await openTurnDurationForm(
       context,
-      title: step == null ? 'Virada $turn' : 'Virada $turn • ${step.label}',
+      title: 'Virada $turn',
+      step: step?.label,
       initialSeconds: s.durationForTurn(turn),
       kind: kind,
       stagePresets: _presetsFor(kind),
@@ -560,9 +562,10 @@ class _BedSheetState extends State<_BedSheet> {
             OutlinedButton(
               style: OutlinedButton.styleFrom(minimumSize: const Size(48, 52)),
               onPressed: () async {
-                final chosen = await showTurnDurationDialog(
+                final chosen = await openTurnDurationForm(
                   context,
-                  title: 'Tempo restante da virada ${s.turn}',
+                  title: 'Tempo restante',
+                  step: step?.label ?? 'Virada ${s.turn}',
                   initialSeconds: remaining,
                   kind: kind,
                   stagePresets: _presetsFor(kind),

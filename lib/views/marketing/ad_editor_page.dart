@@ -6,17 +6,18 @@ import 'package:agendador_bronzeamento/marketing/ad_models.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_canvas.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-Future<void> showBrandProfileDialog(BuildContext context) async {
+Future<void> openBrandForm(BuildContext context) async {
   final controller = Get.find<AdController>();
-  final saved = await showDialog<BrandProfile>(
-    context: context,
-    builder: (_) => _BrandProfileDialog(initial: controller.brand.value),
+  final saved = await openPage<BrandProfile>(
+    context,
+    _BrandForm(initial: controller.brand.value),
   );
   if (saved != null) {
     await controller.saveBrand(saved);
@@ -135,13 +136,11 @@ class _AdEditorPageState extends State<AdEditorPage> {
   }
 
   Future<void> _editTexts(DayAdDraft draft) async {
-    final updated = await showDialog<DayAdDraft>(
-      context: context,
-      builder: (_) => _EditAdTextsDialog(draft: draft),
+    final texts = await openPage<AdCopyTemplate>(
+      context,
+      _AdTextsForm(draft: draft),
     );
-    if (updated != null) {
-      await _ads.updateDraft(updated);
-    }
+    if (texts != null) await _ads.setTexts(draft, texts);
   }
 
   Future<void> _newPhrase(DayAdDraft draft) async {
@@ -268,7 +267,7 @@ class _AdEditorPageState extends State<AdEditorPage> {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: () => showBrandProfileDialog(context),
+            onPressed: () => openBrandForm(context),
             icon: const Icon(Icons.storefront_outlined, size: 18),
             label: const Text('Editar serviços'),
           ),
@@ -468,121 +467,119 @@ class _StylePickerState extends State<_StylePicker> {
   }
 }
 
-class _EditAdTextsDialog extends StatefulWidget {
-  const _EditAdTextsDialog({required this.draft});
+class _AdTextsForm extends StatefulWidget {
+  const _AdTextsForm({required this.draft});
   final DayAdDraft draft;
 
   @override
-  State<_EditAdTextsDialog> createState() => _EditAdTextsDialogState();
+  State<_AdTextsForm> createState() => _AdTextsFormState();
 }
 
-class _EditAdTextsDialogState extends State<_EditAdTextsDialog> {
+class _AdTextsFormState extends State<_AdTextsForm> {
   final form = GlobalKey<FormState>();
-  late final kickerCtrl = TextEditingController(text: widget.draft.kicker);
-  late final headlineCtrl = TextEditingController(text: widget.draft.headline);
-  late final subCtrl = TextEditingController(text: widget.draft.subheadline);
-  late final highlightCtrl = TextEditingController(
-    text: widget.draft.highlight,
+  late final kicker = TextEditingController(text: widget.draft.kicker);
+  late final headline = TextEditingController(text: widget.draft.headline);
+  late final subheadline = TextEditingController(
+    text: widget.draft.subheadline,
   );
+  late final highlight = TextEditingController(text: widget.draft.highlight);
+
+  bool get _changed =>
+      kicker.text != widget.draft.kicker ||
+      headline.text != widget.draft.headline ||
+      subheadline.text != widget.draft.subheadline ||
+      highlight.text != widget.draft.highlight;
 
   @override
   void dispose() {
-    kickerCtrl.dispose();
-    headlineCtrl.dispose();
-    subCtrl.dispose();
-    highlightCtrl.dispose();
+    kicker.dispose();
+    headline.dispose();
+    subheadline.dispose();
+    highlight.dispose();
     super.dispose();
   }
 
   void _confirm() {
-    if (!form.currentState!.validate()) return;
-    Navigator.pop(
+    if (!validateForm(form)) return;
+    closePage(
       context,
-      widget.draft.copyWith(
-        kicker: kickerCtrl.text.trim(),
-        headline: headlineCtrl.text.trim(),
-        subheadline: subCtrl.text.trim(),
-        highlight: highlightCtrl.text.trim(),
+      AdCopyTemplate(
+        kicker: kicker.text.trim(),
+        headline: headline.text.trim(),
+        subheadline: subheadline.text.trim(),
+        highlight: highlight.text.trim(),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: const Text('Editar textos da arte'),
-    content: Form(
-      key: form,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextFormField(
-            controller: kickerCtrl,
-            textCapitalization: TextCapitalization.characters,
-            maxLength: 40,
-            decoration: const InputDecoration(
-              labelText: 'Etiqueta superior',
-              hintText: 'Ex.: ATENDIMENTO AMANHÃ',
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: headlineCtrl,
-            textCapitalization: TextCapitalization.sentences,
-            maxLines: 2,
-            maxLength: 80,
-            decoration: const InputDecoration(
-              labelText: 'Frase principal',
-              counterText: '',
-            ),
-            validator: (v) =>
-                (v ?? '').trim().isEmpty ? 'Informe a frase principal.' : null,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: subCtrl,
-            textCapitalization: TextCapitalization.sentences,
-            maxLines: 3,
-            maxLength: 140,
-            decoration: const InputDecoration(
-              labelText: 'Texto complementar (opcional)',
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: highlightCtrl,
-            textCapitalization: TextCapitalization.sentences,
-            maxLength: 50,
-            decoration: const InputDecoration(
-              labelText: 'Faixa de destaque',
-              hintText: 'Ex.: Últimas 2 vagas • Agende já',
-              counterText: '',
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) => FormPage(
+    form: form,
+    title: 'Textos da arte',
+    changed: () => _changed,
+    onChanged: () => setState(() {}),
+    action: 'Salvar textos',
+    onAction: _confirm,
+    children: [
+      TextFormField(
+        controller: kicker,
+        textCapitalization: TextCapitalization.characters,
+        maxLength: 40,
+        decoration: const InputDecoration(
+          labelText: 'Etiqueta superior',
+          hintText: 'Ex.: ATENDIMENTO AMANHÃ',
+          counterText: '',
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Voltar'),
+      TextFormField(
+        controller: headline,
+        textCapitalization: TextCapitalization.sentences,
+        minLines: 2,
+        maxLines: 4,
+        maxLength: 80,
+        decoration: const InputDecoration(
+          labelText: 'Frase principal',
+          alignLabelWithHint: true,
+          counterText: '',
+        ),
+        validator: (v) =>
+            (v ?? '').trim().isEmpty ? 'Informe a frase principal.' : null,
       ),
-      FilledButton(onPressed: _confirm, child: const Text('Aplicar')),
+      TextFormField(
+        controller: subheadline,
+        textCapitalization: TextCapitalization.sentences,
+        minLines: 3,
+        maxLines: 6,
+        maxLength: 140,
+        decoration: const InputDecoration(
+          labelText: 'Texto complementar (opcional)',
+          alignLabelWithHint: true,
+          counterText: '',
+        ),
+      ),
+      TextFormField(
+        controller: highlight,
+        textCapitalization: TextCapitalization.sentences,
+        maxLength: 50,
+        decoration: const InputDecoration(
+          labelText: 'Faixa de destaque',
+          hintText: 'Ex.: Últimas 2 vagas • Agende já',
+          counterText: '',
+        ),
+      ),
     ],
   );
 }
 
-class _BrandProfileDialog extends StatefulWidget {
-  const _BrandProfileDialog({required this.initial});
+class _BrandForm extends StatefulWidget {
+  const _BrandForm({required this.initial});
   final BrandProfile initial;
 
   @override
-  State<_BrandProfileDialog> createState() => _BrandProfileDialogState();
+  State<_BrandForm> createState() => _BrandFormState();
 }
 
-class _BrandProfileDialogState extends State<_BrandProfileDialog> {
+class _BrandFormState extends State<_BrandForm> {
   final form = GlobalKey<FormState>();
   late final nameCtrl = TextEditingController(text: widget.initial.brandName);
   late final subtitleCtrl = TextEditingController(
@@ -599,6 +596,17 @@ class _BrandProfileDialogState extends State<_BrandProfileDialog> {
   );
   late bool showExtras = widget.initial.showExtraServices;
 
+  BrandProfile get _profile => BrandProfile(
+    brandName: nameCtrl.text.trim(),
+    subtitle: subtitleCtrl.text.trim(),
+    whatsapp: whatsappCtrl.text.trim(),
+    instagram: instaCtrl.text.trim(),
+    cta: ctaCtrl.text.trim(),
+    city: cityCtrl.text.trim(),
+    extraServices: servicesCtrl.text.trim(),
+    showExtraServices: showExtras,
+  );
+
   @override
   void dispose() {
     nameCtrl.dispose();
@@ -612,87 +620,65 @@ class _BrandProfileDialogState extends State<_BrandProfileDialog> {
   }
 
   void _save() {
-    if (!form.currentState!.validate()) return;
-    Navigator.pop(
-      context,
-      BrandProfile(
-        brandName: nameCtrl.text.trim(),
-        subtitle: subtitleCtrl.text.trim(),
-        whatsapp: whatsappCtrl.text.trim(),
-        instagram: instaCtrl.text.trim(),
-        cta: ctaCtrl.text.trim(),
-        city: cityCtrl.text.trim(),
-        extraServices: servicesCtrl.text.trim(),
-        showExtraServices: showExtras,
-      ),
-    );
+    if (validateForm(form)) closePage(context, _profile);
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: const Text('Dados da marca'),
-    content: Form(
-      key: form,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextFormField(
-            controller: nameCtrl,
-            decoration: const InputDecoration(labelText: 'Nome da marca'),
-            validator: (v) =>
-                (v ?? '').trim().isEmpty ? 'Informe o nome.' : null,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: subtitleCtrl,
-            decoration: const InputDecoration(labelText: 'Subtítulo'),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: whatsappCtrl,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'WhatsApp'),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: instaCtrl,
-            decoration: const InputDecoration(labelText: 'Instagram'),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: ctaCtrl,
-            decoration: const InputDecoration(labelText: 'Chamada de ação'),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: cityCtrl,
-            decoration: const InputDecoration(labelText: 'Cidade'),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: servicesCtrl,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Serviços (um por linha)',
-            ),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Exibir serviços no estilo Black & Gold'),
-            value: showExtras,
-            onChanged: (v) => setState(() => showExtras = v),
-          ),
-        ],
+  Widget build(BuildContext context) => FormPage(
+    form: form,
+    title: 'Dados da marca',
+    changed: () => !mapEquals(_profile.toMap(), widget.initial.toMap()),
+    onChanged: () => setState(() {}),
+    action: 'Salvar dados',
+    onAction: _save,
+    children: [
+      TextFormField(
+        controller: nameCtrl,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Nome da marca'),
+        validator: (v) => (v ?? '').trim().isEmpty ? 'Informe o nome.' : null,
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Voltar'),
+      TextFormField(
+        controller: subtitleCtrl,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Subtítulo'),
       ),
-      FilledButton(onPressed: _save, child: const Text('Salvar')),
+      TextFormField(
+        controller: whatsappCtrl,
+        textInputAction: TextInputAction.next,
+        keyboardType: TextInputType.phone,
+        decoration: const InputDecoration(labelText: 'WhatsApp'),
+      ),
+      TextFormField(
+        controller: instaCtrl,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Instagram'),
+      ),
+      TextFormField(
+        controller: ctaCtrl,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Chamada de ação'),
+      ),
+      TextFormField(
+        controller: cityCtrl,
+        textInputAction: TextInputAction.next,
+        decoration: const InputDecoration(labelText: 'Cidade'),
+      ),
+      TextFormField(
+        controller: servicesCtrl,
+        minLines: 4,
+        maxLines: 8,
+        decoration: const InputDecoration(
+          labelText: 'Serviços (um por linha)',
+          alignLabelWithHint: true,
+        ),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Exibir serviços no estilo Black & Gold'),
+        value: showExtras,
+        onChanged: (v) => setState(() => showExtras = v),
+      ),
     ],
   );
 }

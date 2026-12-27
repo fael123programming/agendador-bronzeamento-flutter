@@ -1,8 +1,9 @@
 import 'package:agendador_bronzeamento/database/exceptions/unique_constraint_exception.dart';
 import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
+import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 class TurnPresetsPage extends StatelessWidget {
@@ -13,10 +14,9 @@ class TurnPresetsPage extends StatelessWidget {
     TurnPreset? preset,
     TurnPresetKind initialKind = TurnPresetKind.maca,
   }) async {
-    final saved = await showDialog<TurnPreset>(
-      context: context,
-      builder: (_) =>
-          _TurnPresetDialog(preset: preset, initialKind: initialKind),
+    final saved = await openPage<TurnPreset>(
+      context,
+      _TurnPresetForm(preset: preset, initialKind: initialKind),
     );
     if (saved != null && context.mounted) {
       message(
@@ -184,16 +184,16 @@ class TurnPresetsPage extends StatelessWidget {
   }
 }
 
-class _TurnPresetDialog extends StatefulWidget {
-  const _TurnPresetDialog({this.preset, required this.initialKind});
+class _TurnPresetForm extends StatefulWidget {
+  const _TurnPresetForm({this.preset, required this.initialKind});
   final TurnPreset? preset;
   final TurnPresetKind initialKind;
 
   @override
-  State<_TurnPresetDialog> createState() => _TurnPresetDialogState();
+  State<_TurnPresetForm> createState() => _TurnPresetFormState();
 }
 
-class _TurnPresetDialogState extends State<_TurnPresetDialog> {
+class _TurnPresetFormState extends State<_TurnPresetForm> {
   final form = GlobalKey<FormState>();
   late TurnPresetKind kind = widget.preset?.kind ?? widget.initialKind;
   late final List<TextEditingController> parts = [
@@ -204,8 +204,21 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
   late final TextEditingController labelController = TextEditingController(
     text: widget.preset?.label ?? '',
   );
+  late final List<Object> initial;
   bool saving = false;
   String? error;
+
+  List<Object> get _values => [
+    kind,
+    for (final part in parts) part.text,
+    labelController.text,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    initial = _values;
+  }
 
   @override
   void dispose() {
@@ -229,7 +242,7 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
   Future<void> _save() async {
     if (saving) return;
     setState(() => error = null);
-    if (!form.currentState!.validate()) return;
+    if (!validateForm(form)) return;
     final total = _seconds;
     if (total == null) return;
     setState(() => saving = true);
@@ -241,7 +254,7 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
         label: labelController.text.trim(),
       );
       final saved = await Get.find<TurnPresetController>().save(preset);
-      if (mounted) Navigator.pop(context, saved);
+      if (mounted) closePage(context, saved);
     } on UniqueConstraintException {
       if (mounted) {
         setState(() {
@@ -261,112 +274,48 @@ class _TurnPresetDialogState extends State<_TurnPresetDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AlertDialog(
-      scrollable: true,
-      title: Text(
-        widget.preset == null
-            ? 'Nova opção de virada'
-            : 'Editar opção de virada',
+  Widget build(BuildContext context) => FormPage(
+    form: form,
+    title: widget.preset == null
+        ? 'Nova opção de virada'
+        : 'Editar opção de virada',
+    changed: () => !listEquals(_values, initial),
+    onChanged: () => setState(() {}),
+    saving: saving,
+    error: error,
+    action: 'Salvar opção',
+    onAction: _save,
+    children: [
+      SegmentedButton<TurnPresetKind>(
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: const [
+          ButtonSegment(
+            value: TurnPresetKind.maca,
+            label: Text('Maca'),
+            icon: Icon(Icons.bed_outlined, size: 18),
+          ),
+          ButtonSegment(
+            value: TurnPresetKind.cadeira,
+            label: Text('Cadeira'),
+            icon: Icon(Icons.chair_alt_outlined, size: 18),
+          ),
+        ],
+        selected: {kind},
+        onSelectionChanged: (choice) => setState(() => kind = choice.single),
       ),
-      content: Form(
-        key: form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SegmentedButton<TurnPresetKind>(
-              showSelectedIcon: false,
-              expandedInsets: EdgeInsets.zero,
-              segments: const [
-                ButtonSegment(
-                  value: TurnPresetKind.maca,
-                  label: Text('Maca'),
-                  icon: Icon(Icons.bed_outlined, size: 18),
-                ),
-                ButtonSegment(
-                  value: TurnPresetKind.cadeira,
-                  label: Text('Cadeira'),
-                  icon: Icon(Icons.chair_alt_outlined, size: 18),
-                ),
-              ],
-              selected: {kind},
-              onSelectionChanged: (choice) =>
-                  setState(() => kind = choice.single),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, label) in const [
-                  'Horas',
-                  'Min',
-                  'Seg',
-                ].indexed) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: TextFormField(
-                      controller: parts[i],
-                      autofocus: i == 1 && widget.preset == null,
-                      selectAllOnFocus: true,
-                      textInputAction: TextInputAction.next,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(2),
-                      ],
-                      decoration: InputDecoration(labelText: label),
-                      validator: (s) {
-                        final n = int.tryParse(s ?? '');
-                        final max = i == 0 ? 23 : 59;
-                        if (n == null || n > max) return '0 a $max';
-                        if (i == 0 &&
-                            parts.every((p) => int.tryParse(p.text) == 0)) {
-                          return 'Tempo zero';
-                        }
-                        return null;
-                      },
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: labelController,
-              textCapitalization: TextCapitalization.sentences,
-              maxLength: 40,
-              decoration: const InputDecoration(
-                labelText: 'Descrição (opcional)',
-                hintText: 'Ex.: Sol forte, Nublado, Pele clara',
-                counterText: '',
-              ),
-              onFieldSubmitted: (_) => _save(),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                error!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-          ],
+      TimeFields(parts: parts, autofocus: widget.preset == null),
+      TextFormField(
+        controller: labelController,
+        textCapitalization: TextCapitalization.sentences,
+        maxLength: 40,
+        decoration: const InputDecoration(
+          labelText: 'Descrição (opcional)',
+          hintText: 'Ex.: Sol forte, Nublado, Pele clara',
+          counterText: '',
         ),
+        onFieldSubmitted: (_) => _save(),
       ),
-      actions: [
-        TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('Voltar'),
-        ),
-        FilledButton(
-          onPressed: saving ? null : _save,
-          child: Text(saving ? 'Salvando…' : 'Salvar'),
-        ),
-      ],
-    );
-  }
+    ],
+  );
 }

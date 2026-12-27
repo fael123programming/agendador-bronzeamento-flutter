@@ -9,7 +9,7 @@ import 'package:agendador_bronzeamento/views/bronzes/bronzes.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
-import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
+import 'package:agendador_bronzeamento/views/packages/packages.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 

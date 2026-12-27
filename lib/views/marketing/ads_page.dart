@@ -412,7 +412,7 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                 child: const Text('Atualizar previsão do tempo'),
               ),
               PopupMenuItem(
-                value: () => showBrandProfileDialog(context),
+                value: () => openBrandForm(context),
                 child: const Text('Dados da marca'),
               ),
               PopupMenuItem(

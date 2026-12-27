@@ -193,6 +193,66 @@ class BottomAction extends StatelessWidget {
   }
 }
 
+/// Formulário em tela cheia: campos na largura toda, com espaço entre eles, e
+/// o botão principal sempre à vista. Avisa antes de descartar o que mudou, por
+/// isso quem usa reconstrói a tela em [onChanged].
+class FormPage extends StatelessWidget {
+  const FormPage({
+    super.key,
+    required this.form,
+    required this.title,
+    required this.changed,
+    required this.onChanged,
+    required this.action,
+    required this.onAction,
+    required this.children,
+    this.saving = false,
+    this.error,
+  });
+  final GlobalKey<FormState> form;
+  final String title, action;
+  final bool Function() changed;
+  final VoidCallback onChanged, onAction;
+  final bool saving;
+  final String? error;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => UnsavedGuard(
+    changed: changed,
+    saving: saving,
+    child: Scaffold(
+      appBar: AppBar(
+        title: FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
+      ),
+      body: Content(
+        width: 540,
+        child: Form(
+          key: form,
+          onChanged: onChanged,
+          // Mantém os campos validados mesmo fora da área visível.
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 20,
+              children: children,
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: BottomAction(
+        error: error,
+        child: FilledButton.icon(
+          onPressed: saving ? null : onAction,
+          icon: const Icon(Icons.check_rounded),
+          label: Text(saving ? 'Salvando…' : action),
+        ),
+      ),
+    ),
+  );
+}
+
 class ClientAvatar extends StatelessWidget {
   const ClientAvatar(this.client, {super.key, this.radius});
   final Client client;

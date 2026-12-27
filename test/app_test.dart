@@ -6,6 +6,7 @@ import 'package:agendador_bronzeamento/main.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
@@ -398,7 +399,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(1), '14');
     await tester.enterText(find.byType(TextFormField).at(3), 'Nublado');
-    await tester.tap(find.text('Salvar'));
+    await tester.tap(find.text('Salvar opção'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
@@ -756,12 +757,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, '3 bronzes'));
       await tester.pumpAndSettle();
-      final dialogFields = find.descendant(
-        of: find.byType(AlertDialog),
+      final formFields = find.descendant(
+        of: find.byType(FormPage),
         matching: find.byType(TextFormField),
       );
-      await tester.enterText(dialogFields.at(1), '210,00');
-      await tester.enterText(dialogFields.at(2), 'Pago no Pix');
+      await tester.enterText(formFields.at(1), '210,00');
+      await tester.enterText(formFields.at(2), 'Pago no Pix');
       await tester.pumpAndSettle();
       expect(find.textContaining('R\$ 70,00 por bronze'), findsOneWidget);
       await tester.tap(find.text('Salvar pacote'));
@@ -868,12 +869,12 @@ void main() {
       await tester.tap(find.text('Novo pacote'));
       await tester.pumpAndSettle();
 
-      final dialogFields = find.descendant(
-        of: find.byType(AlertDialog),
+      final formFields = find.descendant(
+        of: find.byType(FormPage),
         matching: find.byType(TextFormField),
       );
-      await tester.enterText(dialogFields.at(0), '4');
-      await tester.enterText(dialogFields.at(1), '260,00');
+      await tester.enterText(formFields.at(0), '4');
+      await tester.enterText(formFields.at(1), '260,00');
       await tester.tap(find.text('Salvar pacote'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),

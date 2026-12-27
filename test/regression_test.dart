@@ -8,7 +8,9 @@ import 'package:agendador_bronzeamento/marketing/ad_models.dart';
 import 'package:agendador_bronzeamento/marketing/weather_forecast.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/theme.dart';
+import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_canvas.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_editor_page.dart';
@@ -639,6 +641,26 @@ void main() {
       expect(await mentioning(DateTime(2026, 12, 21)), isEmpty);
     });
 
+    test('salvar os textos não desfaz a previsão que chegou depois', () async {
+      await f.ads.init();
+      final stale = f.ads.days[2];
+      final mood = stale.weather == WeatherMood.hotDay
+          ? WeatherMood.sunny
+          : WeatherMood.hotDay;
+      await f.ads.chooseWeather(stale, mood);
+      await f.ads.setTexts(
+        stale,
+        const AdCopyTemplate(
+          kicker: '',
+          headline: 'Só hoje!',
+          subheadline: '',
+          highlight: '',
+        ),
+      );
+      expect(f.ads.days[2].headline, 'Só hoje!');
+      expect(f.ads.days[2].weather, mood);
+    });
+
     testWidgets('fechar pela tela avisa sobre a arte da véspera', (
       tester,
     ) async {
@@ -911,6 +933,126 @@ void main() {
         expect(find.byType(AlertDialog), findsNothing);
         expect(f.ads.days.last.headline, isNot(before));
       }
+    });
+  });
+
+  group('formulários em tela cheia', () {
+    // O texto inteiro cabe na largura ou quebra linha, sem reticências.
+    void expectWhole(WidgetTester tester, Finder finder) {
+      final text = tester.renderObject<RenderParagraph>(
+        find.descendant(of: finder, matching: find.byType(RichText)),
+      );
+      final line = text.getMaxIntrinsicHeight(double.infinity);
+      expect(
+        text.size.height > line + 1 ||
+            text.getMaxIntrinsicWidth(double.infinity) <= text.size.width + 1,
+        isTrue,
+        reason: text.text.toPlainText(),
+      );
+    }
+
+    Future<void> openPackage(WidgetTester tester) async {
+      await tester.pumpWidget(const FabiBronze());
+      Get.find<HomeController>().index.value = 1;
+      await settle(tester);
+      await tester.tap(find.text('Ana Clara'));
+      await settle(tester);
+      await tester.ensureVisible(find.text('Novo pacote'));
+      await tester.pump();
+      await tester.tap(find.text('Novo pacote'));
+      await settle(tester);
+    }
+
+    testWidgets('a virada escolhida continua legível em tela estreita', (
+      tester,
+    ) async {
+      screen(tester, const Size(320, 640));
+      f.timers.sessions.add(session(1, turn: 3));
+      await tester.pumpWidget(const FabiBronze());
+      await settle(tester);
+      await tester.ensureVisible(find.textContaining('Outro').first);
+      await tester.pump();
+      await tester.tap(find.textContaining('Outro').first);
+      await settle(tester);
+      final step = find
+          .textContaining('Cadeira (sentada) • Lado esquerdo')
+          .hitTestable();
+      expect(step, findsOneWidget);
+      // A altura na tela já conta o encolhimento.
+      expect(tester.getRect(step).height, greaterThan(20));
+      expect(
+        tester.getRect(find.textContaining('Próxima virada').hitTestable())
+            .height,
+        greaterThan(20),
+      );
+      f.timers.sessions.clear();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('o valor por bronze aparece inteiro e depois de um erro', (
+      tester,
+    ) async {
+      screen(tester, const Size(320, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await openPackage(tester);
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), '10');
+      await tester.tap(find.text('Salvar pacote'));
+      await settle(tester);
+      expect(find.textContaining('Informe um valor'), findsOneWidget);
+      await tester.enterText(fields.at(1), '1250,00');
+      await settle(tester);
+      final each = find.text('Equivale a R\$ 125,00 por bronze');
+      expect(each, findsOneWidget);
+      expectWhole(tester, each);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('horas, minutos e segundos vazios mostram o nome inteiro', (
+      tester,
+    ) async {
+      screen(tester, const Size(320, 640));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final parts = [for (var i = 0; i < 3; i++) TextEditingController()];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: bronzeTheme(Brightness.light),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(20),
+              child: TimeFields(parts: parts),
+            ),
+          ),
+        ),
+      );
+      for (final unit in ['Horas', 'Min', 'Seg']) {
+        expectWhole(tester, find.text(unit));
+      }
+    });
+
+    testWidgets('a maca encerrada por fora não deixa a folha para trás', (
+      tester,
+    ) async {
+      screen(tester);
+      f.timers.sessions.add(session(1, left: 500));
+      await tester.pumpWidget(const FabiBronze());
+      await settle(tester);
+      await tester.tap(find.text('Ana Clara'));
+      await settle(tester);
+      await tester.tap(find.text('Outro tempo'));
+      await settle(tester);
+      f.timers.sessions.clear();
+      await settle(tester);
+      expect(find.byType(FormPage), findsOneWidget);
+      await tester.tap(find.text('Aplicar'));
+      await settle(tester);
+      expect(find.byType(FormPage), findsNothing);
+      expect(find.text('Nenhuma maca em uso').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 

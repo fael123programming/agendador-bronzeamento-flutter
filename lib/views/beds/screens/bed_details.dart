@@ -6,7 +6,7 @@ import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
-import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
+import 'package:agendador_bronzeamento/views/packages/packages.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -71,7 +71,7 @@ class _BedDetailsState extends State<BedDetails> {
 
   Future<void> createPackage() async {
     final selected = client!;
-    final saved = await showPackageDialog(
+    final saved = await openPackageForm(
       context,
       clientId: selected.id,
       clientName: selected.name,

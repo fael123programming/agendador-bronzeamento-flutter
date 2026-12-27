@@ -9,6 +9,7 @@ import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_page.dart';
+import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/default_values/default_values.dart';
 import 'package:decimal/decimal.dart';
@@ -665,6 +666,161 @@ void main() {
           reason: file.path,
         );
       }
+    });
+  });
+
+  group('formulários em tela cheia', () {
+    Future<void> openAds(WidgetTester tester) async {
+      await tester.runAsync(() => f.ads.init());
+      home.index.value = 2;
+      await settle(tester);
+    }
+
+    // Título, como chegar, o botão que abre de novo a partir da tela anterior
+    // (vazio repete o caminho), um campo de texto e o botão de salvar.
+    final forms = <(String, Future<void> Function(WidgetTester), String, int, String)>[
+      (
+        'Novo pacote',
+        (tester) async {
+          home.index.value = 1;
+          await settle(tester);
+          await tap(tester, find.text('Bia'));
+          await tap(tester, find.text('Novo pacote'));
+        },
+        'Novo pacote',
+        2,
+        'Salvar pacote',
+      ),
+      (
+        'Textos da arte',
+        (tester) async {
+          await openAds(tester);
+          await tap(tester, find.text('Editar arte'));
+          await tap(tester, find.text('Editar textos'));
+        },
+        'Editar textos',
+        1,
+        'Salvar textos',
+      ),
+      (
+        'Dados da marca',
+        (tester) async {
+          await openAds(tester);
+          await tap(tester, find.byTooltip('Mais opções'));
+          await tap(tester, find.text('Dados da marca'));
+        },
+        '',
+        0,
+        'Salvar dados',
+      ),
+      (
+        'Nova opção de virada',
+        (tester) async {
+          await tap(tester, find.byTooltip('Ajustes').hitTestable());
+          await tap(tester, find.text('Tempos e preço'));
+          await tap(tester, find.text('Opções de tempo'));
+          await tap(tester, find.text('Adicionar').first);
+        },
+        'Adicionar',
+        3,
+        'Salvar opção',
+      ),
+      (
+        'Virada 1',
+        (tester) async {
+          await tap(tester, find.byTooltip('Ajustes').hitTestable());
+          await tap(tester, find.text('Tempos e preço'));
+          await tap(tester, find.text('Mudar uma virada'));
+          await tap(tester, find.text('1 • Maca • Lado direito'));
+        },
+        '1 • Maca • Lado direito',
+        1,
+        'Aplicar',
+      ),
+    ];
+
+    for (final (title, openForm, opener, field, action) in forms) {
+      testWidgets('$title ocupa a tela e avisa antes de descartar', (
+        tester,
+      ) async {
+        await open(tester);
+        await openForm(tester);
+        final page = find.byType(FormPage);
+        expect(find.byType(Dialog), findsNothing);
+        expect(tester.getSize(page), const Size(390, 844));
+        expect(
+          find.descendant(of: find.byType(AppBar), matching: find.text(title)),
+          findsOneWidget,
+        );
+        expect(find.text(action).hitTestable(), findsOneWidget);
+
+        // Sem mudança, sai direto.
+        await tap(tester, find.byTooltip('Voltar').hitTestable());
+        expect(page, findsNothing);
+        if (opener.isEmpty) {
+          await openForm(tester);
+        } else {
+          await tap(tester, find.text(opener).first);
+        }
+        await tester.enterText(find.byType(TextFormField).at(field), '7');
+        await tester.pump();
+        await tap(tester, find.byTooltip('Voltar').hitTestable());
+        expect(find.text('Descartar alterações?'), findsOneWidget);
+        await tap(tester, find.text('Continuar editando'));
+        expect(find.widgetWithText(TextFormField, '7'), findsOneWidget);
+        await tap(tester, find.byTooltip('Voltar').hitTestable());
+        await tap(tester, find.text('Descartar'));
+        expect(page, findsNothing);
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      });
+
+      testWidgets('$title cabe numa tela pequena com letra grande', (
+        tester,
+      ) async {
+        await open(tester);
+        await openForm(tester);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+        await settle(tester);
+        expect(find.text(action).hitTestable(), findsOneWidget);
+        expect(tester.getBottomLeft(find.text(action)).dy, lessThan(640 - 260));
+        await tester.showKeyboard(find.byType(TextFormField).last);
+        await settle(tester);
+        // Um campo de várias linhas pode ser mais alto do que o que sobra.
+        final seen = tester
+            .getRect(find.byType(TextFormField).last)
+            .intersect(tester.getRect(find.byType(SingleChildScrollView)));
+        expect(seen.height, greaterThan(48));
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      });
+    }
+
+    testWidgets('o aviso do alarme não perde o tempo que estava na tela', (
+      tester,
+    ) async {
+      await tester.runAsync(
+        () => f.timers.start(id('Ana'), f.config.current.value!),
+      );
+      await open(tester);
+      await tap(tester, find.text('Ana'));
+      await tap(tester, find.text('Outro tempo'));
+      await tester.enterText(find.byType(TextFormField).at(1), '33');
+      await tester.pump();
+      home.showBeds();
+      await settle(tester);
+      expect(find.byType(FormPage), findsNothing);
+      await tap(tester, find.byTooltip('Voltar').hitTestable());
+      expect(find.widgetWithText(TextFormField, '33'), findsOneWidget);
+      await tap(tester, find.text('Aplicar'));
+      // Volta para a folha da maca, já com o tempo novo.
+      expect(find.byType(FormPage), findsNothing);
+      expect(find.text('Cancelar maca').hitTestable(), findsOneWidget);
+      expect(f.timers.sessions.single.remaining(f.time), 33 * 60);
+      await close(tester);
     });
   });
 

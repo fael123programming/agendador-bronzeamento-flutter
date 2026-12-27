@@ -3,7 +3,7 @@ import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/clients/screens/client_page.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
-import 'package:agendador_bronzeamento/views/packages/package_dialog.dart';
+import 'package:agendador_bronzeamento/views/packages/packages.dart';
 import 'package:agendador_bronzeamento/views/settings/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
