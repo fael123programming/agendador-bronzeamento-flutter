@@ -57,6 +57,19 @@ void main() {
     expect(caption, contains('@fabibronze.piracanjuba'));
   });
 
+  test('a semana não repete estilo e duas semanas passam por todos', () {
+    final weeks = [
+      for (final day in [21, 28]) AdCopyBank.generateWeek(DateTime(2026, 12, day)),
+    ];
+    for (final week in weeks) {
+      expect(week.map((d) => d.style).toSet(), hasLength(7));
+    }
+    expect(
+      {for (final week in weeks) ...week.map((d) => d.style)},
+      AdStyle.values.toSet()..remove(AdStyle.photoDay),
+    );
+  });
+
   test('previsão Open-Meteo interpreta códigos WMO e aplica na semana', () async {
     const sampleJson = '''
     {
@@ -185,7 +198,7 @@ void main() {
   });
 
   testWidgets(
-    'renderiza todos os 5 estilos em 9:16 e 1:1 sem overflow (320px e modo escuro)',
+    'renderiza todos os estilos em 9:16 e 1:1 sem overflow (320px e modo escuro)',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 640);
@@ -264,6 +277,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(f.ads.days.first.format, AdFormat.square);
 
+      // As miniaturas dos estilos rolam para o lado.
+      await tester.ensureVisible(find.text('Luxo Black & Gold'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Luxo Black & Gold'));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -272,6 +288,8 @@ void main() {
       expect(f.ads.days.first.style, AdStyle.blackGold);
 
       // Edita a frase principal.
+      await tester.drag(find.byType(ListView), const Offset(0, 900));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Texto'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Editar textos'));

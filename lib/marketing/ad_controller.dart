@@ -57,16 +57,27 @@ class AdController extends GetxController {
     final token = ++_loadToken;
     final monday = AdCopyBank.mondayOf(anyDateInWeek);
     weekStart.value = monday;
+    final week = await _readWeek(monday);
+    if (token == _loadToken) days.assignAll(week);
+  }
+
+  /// Sugestões da semana de [monday] com o que foi salvo por cima.
+  Future<List<DayAdDraft>> _readWeek(DateTime monday) async {
     final key = AdCopyBank.weekKeyFor(monday);
     final generated = AdCopyBank.generateWeek(monday, brand: brand.value);
     final savedRows = await _db.selectWeeklyAds(key);
-    if (token != _loadToken) return;
     final merged = <DayAdDraft>[];
     for (final base in generated) {
       final saved = savedRows[base.weekday];
       var item = saved == null
           ? base
           : DayAdDraft.fromMap(saved, date: base.date);
+      if (!item.published && AdCopyBank.hasRetiredText(item)) {
+        item = _withCopy(
+          item,
+          AdCopyBank.copiesForWeekday(base.weekday)[base.copyIndex],
+        ).copyWith(copyIndex: base.copyIndex);
+      }
       final dateKey = _dateKey(base.date);
       final forecast = _forecastCache[dateKey];
       if (forecast != null) {
@@ -77,7 +88,32 @@ class AdController extends GetxController {
       }
       merged.add(item);
     }
-    days.assignAll(merged);
+    return merged;
+  }
+
+  /// Artes dos seis dias antes de [day], de hoje em diante e ainda por
+  /// publicar, que citam esse dia.
+  Future<List<DayAdDraft>> artsMentioning(DateTime day) async {
+    final today = clock();
+    final first = [
+      DateTime(today.year, today.month, today.day),
+      DateTime(day.year, day.month, day.day - 6),
+    ].reduce((a, b) => a.isAfter(b) ? a : b);
+    if (!first.isBefore(day)) return [];
+    final monday = AdCopyBank.mondayOf(day);
+    return [
+      if (first.isBefore(monday))
+        ...await _readWeek(
+          DateTime(monday.year, monday.month, monday.day - 7),
+        ),
+      ...await _readWeek(monday),
+    ].where((d) =>
+        !d.date.isBefore(first) &&
+        d.date.isBefore(day) &&
+        !d.published &&
+        !d.closed &&
+        AdCopyBank.mentionsDay(d, day),
+    ).toList();
   }
 
   Future<void> shiftWeek(int deltaWeeks) {
@@ -125,27 +161,50 @@ class AdController extends GetxController {
     }
   }
 
-  Future<void> cycleCopy(DayAdDraft draft) async {
-    final options = AdCopyBank.copiesForWeekday(draft.weekday);
-    final nextIndex = (draft.copyIndex + 1) % options.length;
-    final copy = options[nextIndex];
-    await updateDraft(
+  /// O rascunho como está agora: pode ter mudado com um diálogo aberto.
+  DayAdDraft _latest(DayAdDraft draft) =>
+      days.firstWhereOrNull(
+        (d) => d.weekKey == draft.weekKey && d.weekday == draft.weekday,
+      ) ??
+      draft;
+
+  static DayAdDraft _withCopy(DayAdDraft draft, AdCopyTemplate copy) =>
       draft.copyWith(
         kicker: copy.kicker,
         headline: copy.headline,
         subheadline: copy.subheadline,
         highlight: copy.highlight,
-        copyIndex: nextIndex,
-      ),
+      );
+
+  /// Troca a arte do dia entre o anúncio normal e o aviso de que não haverá
+  /// atendimento. `copyIndex` guarda a frase normal, que volta ao reabrir. A
+  /// mensagem passa a ser outra, então o dia volta a ficar por publicar.
+  Future<void> setClosed(DayAdDraft draft, {required bool closed}) async {
+    draft = _latest(draft);
+    if (draft.closed == closed) return;
+    final options = AdCopyBank.copiesForWeekday(draft.weekday);
+    final copy = closed
+        ? AdCopyBank.closedCopyFor(draft.weekday)
+        : options[draft.copyIndex % options.length];
+    await updateDraft(
+      _withCopy(draft, copy).copyWith(closed: closed, published: false),
     );
   }
 
-  Future<void> markPublished(DayAdDraft draft, {bool published = true}) async {
-    final current = days.firstWhereOrNull(
-      (d) => d.weekKey == draft.weekKey && d.weekday == draft.weekday,
+  Future<void> cycleCopy(DayAdDraft draft) async {
+    draft = _latest(draft);
+    if (draft.closed) {
+      return updateDraft(_withCopy(draft, AdCopyBank.nextClosedCopy(draft)));
+    }
+    final options = AdCopyBank.copiesForWeekday(draft.weekday);
+    final nextIndex = (draft.copyIndex + 1) % options.length;
+    await updateDraft(
+      _withCopy(draft, options[nextIndex]).copyWith(copyIndex: nextIndex),
     );
-    await updateDraft((current ?? draft).copyWith(published: published));
   }
+
+  Future<void> markPublished(DayAdDraft draft, {bool published = true}) =>
+      updateDraft(_latest(draft).copyWith(published: published));
 
   Future<void> resetCurrentWeek() async {
     final photosToDelete = days

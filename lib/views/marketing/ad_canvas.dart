@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:agendador_bronzeamento/marketing/ad_copy_bank.dart';
 import 'package:agendador_bronzeamento/marketing/ad_models.dart';
+import 'package:agendador_bronzeamento/views/marketing/ad_scenes.dart';
 import 'package:flutter/material.dart';
 
 IconData weatherMoodIcon(WeatherMood mood) => switch (mood) {
@@ -43,6 +44,11 @@ class AdCanvas extends StatelessWidget {
           AdStyle.blackGold => _BlackGoldArt(draft: draft, brand: brand),
           AdStyle.tropical => _TropicalArt(draft: draft, brand: brand),
           AdStyle.photoDay => _PhotoDayArt(draft: draft, brand: brand),
+          _ => _SceneArt(
+            draft: draft,
+            brand: brand,
+            look: _sceneLooks[draft.style]!,
+          ),
         },
       ),
     );
@@ -79,8 +85,98 @@ class _FitLine extends StatelessWidget {
   );
 }
 
+/// Texto de até [maxLines] linhas que diminui para caber inteiro. Equilibra as
+/// linhas para não sobrar uma palavra sozinha no fim, sem partir nenhuma.
+class _FitText extends StatelessWidget {
+  const _FitText(
+    this.text, {
+    required this.style,
+    this.maxLines = 3,
+    this.textAlign = TextAlign.center,
+  });
+  final String text;
+  final TextStyle style;
+  final int maxLines;
+  final TextAlign textAlign;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final base = DefaultTextStyle.of(context).style.merge(style);
+      // Com mais quebras digitadas do que linhas, letra menor não resolve.
+      final text = this.text.trim().split('\n').length > maxLines
+          ? this.text.trim().split(RegExp(r'\s*\n\s*')).join(' ')
+          : this.text;
+      var size = base.fontSize!;
+      final painter = TextPainter(
+        textDirection: TextDirection.ltr,
+        maxLines: maxLines,
+      );
+      for (; size > 10; size -= 0.5) {
+        painter
+          ..text = TextSpan(
+            text: text,
+            style: base.copyWith(fontSize: size),
+          )
+          ..layout(maxWidth: constraints.maxWidth);
+        if (!painter.didExceedMaxLines &&
+            painter.minIntrinsicWidth <= constraints.maxWidth) {
+          break;
+        }
+      }
+      var width = constraints.maxWidth;
+      final height = painter.height;
+      final narrowest = math.max(
+        constraints.maxWidth / 2,
+        painter.minIntrinsicWidth.ceilToDouble(),
+      );
+      while (width - 4 >= narrowest) {
+        painter.layout(maxWidth: width - 4);
+        if (painter.didExceedMaxLines || painter.height > height) break;
+        width -= 4;
+      }
+      painter.dispose();
+      return SizedBox(
+        width: width,
+        child: Text(
+          text,
+          textAlign: textAlign,
+          maxLines: maxLines,
+          style: base.copyWith(fontSize: size),
+        ),
+      );
+    },
+  );
+}
+
+/// Textos do meio da arte, centrados no espaço que sobra. Se a altura não
+/// bastar, o bloco inteiro diminui por igual.
+class _FitBlock extends StatelessWidget {
+  const _FitBlock({required this.children, this.alignment = Alignment.center});
+  final List<Widget> children;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: LayoutBuilder(
+        builder: (_, constraints) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: alignment,
+          child: SizedBox(
+            width: constraints.maxWidth,
+            child: Column(mainAxisSize: MainAxisSize.min, children: children),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 String _weatherPillLabel(DayAdDraft draft) {
   final day = AdCopyBank.weekdayAbbr(draft.weekday).toUpperCase();
+  if (draft.closed) return '$day • FECHADO';
   final temp = draft.temperatureC != null ? ' • ${draft.temperatureC}°C' : '';
   return '$day • ${draft.weather.badgeText.toUpperCase()}$temp';
 }
@@ -129,18 +225,22 @@ Widget _weatherChip({
   child: Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(weatherMoodIcon(draft.weather), size: 13, color: foreground),
+      Icon(
+        draft.closed
+            ? Icons.event_busy_rounded
+            : weatherMoodIcon(draft.weather),
+        size: 15,
+        color: foreground,
+      ),
       const SizedBox(width: 5),
       Flexible(
-        child: Text(
+        child: _FitLine(
           _weatherPillLabel(draft),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: foreground,
-            fontSize: 10.5,
+            fontSize: 12.5,
             fontWeight: FontWeight.w700,
-            letterSpacing: 0.8,
+            letterSpacing: 0.6,
           ),
         ),
       ),
@@ -198,13 +298,11 @@ class _SolarArt extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          _FitLine(
                             brand.brandName.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: isStory ? 24 : 19,
+                              fontSize: isStory ? 28 : 21,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 1.0,
                               shadows: const [
@@ -216,14 +314,12 @@ class _SolarArt extends StatelessWidget {
                               ],
                             ),
                           ),
-                          Text(
+                          _FitLine(
                             brand.subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontFamily: 'DancingScript',
                               color: const Color(0xFFFFF8E8),
-                              fontSize: isStory ? 22 : 17,
+                              fontSize: isStory ? 25 : 19,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -232,86 +328,81 @@ class _SolarArt extends StatelessWidget {
                     ),
                   ],
                 ),
-                const Spacer(),
-                if (draft.kicker.trim().isNotEmpty) ...[
-                  Text(
-                    draft.kicker.toUpperCase(),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: const Color(0xFF4A1D0B),
-                      fontSize: isStory ? 12 : 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.6,
+                _FitBlock(
+                  children: [
+                    if (draft.kicker.trim().isNotEmpty) ...[
+                      _FitLine(
+                        draft.kicker.toUpperCase(),
+                        style: TextStyle(
+                          color: const Color(0xFF4A1D0B),
+                          fontSize: isStory ? 15 : 13,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      SizedBox(height: isStory ? 10 : 4),
+                    ],
+                    _FitText(
+                      draft.headline,
+                      maxLines: isStory ? 4 : 3,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: isStory ? 36 : 25,
+                        height: 1.12,
+                        fontWeight: FontWeight.w900,
+                        shadows: const [
+                          Shadow(
+                            color: Color(0x454A1D0B),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  SizedBox(height: isStory ? 10 : 4),
-                ],
-                Text(
-                  draft.headline,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isStory ? 31 : 21,
-                    height: 1.12,
-                    fontWeight: FontWeight.w900,
-                    shadows: const [
-                      Shadow(
-                        color: Color(0x454A1D0B),
-                        blurRadius: 8,
-                        offset: Offset(0, 3),
+                    if (isStory && draft.subheadline.trim().isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      _FitText(
+                        draft.subheadline,
+                        maxLines: 4,
+                        style: const TextStyle(
+                          color: Color(0xFF421908),
+                          fontSize: 17,
+                          height: 1.35,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
-                  ),
-                ),
-                if (isStory && draft.subheadline.trim().isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    draft.subheadline,
-                    textAlign: TextAlign.center,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF421908),
-                      fontSize: 14.5,
-                      height: 1.35,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                if (draft.highlight.trim().isNotEmpty) ...[
-                  SizedBox(height: isStory ? 24 : 10),
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: isStory ? 11 : 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(30),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x284A1D0B),
-                          blurRadius: 14,
-                          offset: Offset(0, 5),
+                    if (draft.highlight.trim().isNotEmpty) ...[
+                      SizedBox(height: isStory ? 24 : 10),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: isStory ? 11 : 7,
                         ),
-                      ],
-                    ),
-                    child: _FitLine(
-                      draft.highlight,
-                      style: TextStyle(
-                        fontFamily: 'DancingScript',
-                        color: const Color(0xFF4A1D0B),
-                        fontSize: isStory ? 23 : 18,
-                        fontWeight: FontWeight.w700,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(30),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x284A1D0B),
+                              blurRadius: 14,
+                              offset: Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: _FitLine(
+                          draft.highlight,
+                          style: TextStyle(
+                            fontFamily: 'DancingScript',
+                            color: const Color(0xFF4A1D0B),
+                            fontSize: isStory ? 27 : 21,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ],
-                const Spacer(),
+                    ],
+                  ],
+                ),
                 Builder(
                   builder: (_) {
                     final hasWhatsapp = brand.whatsapp.trim().isNotEmpty;
@@ -341,17 +432,15 @@ class _SolarArt extends StatelessWidget {
                                 const Icon(
                                   Icons.chat_rounded,
                                   color: Color(0xFF4ADE80),
-                                  size: 17,
+                                  size: 20,
                                 ),
                                 const SizedBox(width: 7),
                                 Flexible(
-                                  child: Text(
+                                  child: _FitLine(
                                     brand.whatsapp,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: Colors.white,
-                                      fontSize: isStory ? 18 : 15,
+                                      fontSize: isStory ? 21 : 18,
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: 0.6,
                                     ),
@@ -361,13 +450,11 @@ class _SolarArt extends StatelessWidget {
                             ),
                           if (secondary.isNotEmpty) ...[
                             if (hasWhatsapp) const SizedBox(height: 3),
-                            Text(
+                            _FitLine(
                               secondary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Color(0xFFF3CF82),
-                                fontSize: 11,
+                                fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -442,61 +529,56 @@ class _BoutiqueArt extends StatelessWidget {
                 ),
                 SizedBox(height: isStory ? 12 : 4),
                 _goldDivider(width: 140),
-                const Spacer(),
-                if (draft.kicker.trim().isNotEmpty) ...[
-                  Text(
-                    draft.kicker.toUpperCase(),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF9F6818),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.8,
+                _FitBlock(
+                  children: [
+                    if (draft.kicker.trim().isNotEmpty) ...[
+                      _FitLine(
+                        draft.kicker.toUpperCase(),
+                        style: TextStyle(
+                          color: const Color(0xFF9F6818),
+                          fontSize: isStory ? 14.5 : 12.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.3,
+                        ),
+                      ),
+                      SizedBox(height: isStory ? 10 : 4),
+                    ],
+                    _FitText(
+                      draft.headline,
+                      maxLines: isStory ? 4 : 3,
+                      style: TextStyle(
+                        color: const Color(0xFF4A1D0B),
+                        fontSize: isStory ? 33 : 23,
+                        height: 1.15,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: isStory ? 10 : 4),
-                ],
-                Text(
-                  draft.headline,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: const Color(0xFF4A1D0B),
-                    fontSize: isStory ? 28 : 19,
-                    height: 1.15,
-                    fontWeight: FontWeight.w800,
-                  ),
+                    if (isStory && draft.subheadline.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _FitText(
+                        draft.subheadline,
+                        maxLines: 4,
+                        style: const TextStyle(
+                          color: Color(0xFF6E4730),
+                          fontSize: 16.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                    if (draft.highlight.trim().isNotEmpty) ...[
+                      SizedBox(height: isStory ? 20 : 8),
+                      _FitLine(
+                        draft.highlight,
+                        style: TextStyle(
+                          fontFamily: 'DancingScript',
+                          color: const Color(0xFF9F6818),
+                          fontSize: isStory ? 30 : 23,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                if (isStory && draft.subheadline.trim().isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    draft.subheadline,
-                    textAlign: TextAlign.center,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF6E4730),
-                      fontSize: 13.5,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-                if (draft.highlight.trim().isNotEmpty) ...[
-                  SizedBox(height: isStory ? 20 : 8),
-                  _FitLine(
-                    draft.highlight,
-                    style: TextStyle(
-                      fontFamily: 'DancingScript',
-                      color: const Color(0xFF9F6818),
-                      fontSize: isStory ? 26 : 20,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-                const Spacer(),
                 if (brand.whatsapp.trim().isNotEmpty)
                   Container(
                     padding: EdgeInsets.symmetric(
@@ -517,17 +599,15 @@ class _BoutiqueArt extends StatelessWidget {
                         const Icon(
                           Icons.chat_rounded,
                           color: Color(0xFF4A1D0B),
-                          size: 17,
+                          size: 20,
                         ),
                         const SizedBox(width: 8),
                         Flexible(
-                          child: Text(
+                          child: _FitLine(
                             brand.whatsapp,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: const Color(0xFF4A1D0B),
-                              fontSize: isStory ? 17 : 14,
+                              fontSize: isStory ? 20 : 17,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -546,13 +626,11 @@ class _BoutiqueArt extends StatelessWidget {
                       padding: EdgeInsets.only(
                         top: brand.whatsapp.trim().isNotEmpty ? 8 : 0,
                       ),
-                      child: Text(
+                      child: _FitLine(
                         footer,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Color(0xFF6E4730),
-                          fontSize: 10.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.4,
                         ),
@@ -580,7 +658,9 @@ class _BlackGoldArt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isStory = draft.format == AdFormat.story;
-    final services = draft.showExtraServices ? brand.serviceList : const <String>[];
+    final services = draft.showExtraServices
+        ? brand.serviceList
+        : const <String>[];
     return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: RadialGradient(
@@ -597,7 +677,7 @@ class _BlackGoldArt extends StatelessWidget {
           Padding(
             padding: EdgeInsets.symmetric(
               horizontal: 30,
-              vertical: isStory ? 28 : 16,
+              vertical: isStory ? 28 : 24,
             ),
             child: Column(
               children: [
@@ -618,146 +698,142 @@ class _BlackGoldArt extends StatelessWidget {
                       Color(0xFFAE7A23),
                     ],
                   ).createShader(bounds),
-                  child: Text(
+                  child: _FitLine(
                     brand.brandName.toUpperCase(),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: isStory ? 30 : 22,
+                      fontSize: isStory ? 34 : 25,
                       height: 1.08,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 2.8,
                     ),
                   ),
                 ),
-                Text(
+                _FitLine(
                   brand.subtitle.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Color(0xFFD8B268),
-                    fontSize: 10.5,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    letterSpacing: 3.0,
+                    letterSpacing: 2.4,
                   ),
                 ),
                 SizedBox(height: isStory ? 8 : 5),
                 _goldDivider(width: 150),
-                const Spacer(),
-                if (draft.kicker.trim().isNotEmpty) ...[
-                  Text(
-                    draft.kicker.toUpperCase(),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFE8C474),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 2.0,
-                    ),
-                  ),
-                  SizedBox(height: isStory ? 6 : 3),
-                ],
-                Text(
-                  draft.headline,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: const Color(0xFFFFF8EC),
-                    fontSize: isStory ? (services.isNotEmpty ? 22 : 24) : 17,
-                    height: 1.12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (services.isNotEmpty && isStory) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1A130C).withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: const Color(0xFF8F6722).withValues(alpha: 0.6),
+                _FitBlock(
+                  children: [
+                    if (draft.kicker.trim().isNotEmpty) ...[
+                      _FitLine(
+                        draft.kicker.toUpperCase(),
+                        style: TextStyle(
+                          color: const Color(0xFFE8C474),
+                          fontSize: isStory ? 14.5 : 12.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                      SizedBox(height: isStory ? 6 : 3),
+                    ],
+                    _FitText(
+                      draft.headline,
+                      maxLines: isStory ? 4 : 3,
+                      style: TextStyle(
+                        color: const Color(0xFFFFF8EC),
+                        fontSize: isStory
+                            ? (services.isNotEmpty ? 28 : 31)
+                            : 22,
+                        height: 1.12,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final item in services.take(4))
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.star_rounded,
-                                  size: 13,
-                                  color: Color(0xFFE7BF6A),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    item,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Color(0xFFFFF5E2),
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                    if (services.isNotEmpty && isStory) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(
+                            0xFF1A130C,
+                          ).withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: const Color(
+                              0xFF8F6722,
+                            ).withValues(alpha: 0.6),
                           ),
-                      ],
-                    ),
-                  ),
-                ] else if (isStory && draft.subheadline.trim().isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    draft.subheadline,
-                    textAlign: TextAlign.center,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFD0BEAA),
-                      fontSize: 13.5,
-                      height: 1.38,
-                    ),
-                  ),
-                ],
-                if (draft.highlight.trim().isNotEmpty) ...[
-                  SizedBox(height: isStory ? 10 : 6),
-                  _FitLine(
-                    draft.highlight,
-                    style: TextStyle(
-                      fontFamily: 'DancingScript',
-                      color: const Color(0xFFF2CF7F),
-                      fontSize: isStory ? 23 : 18,
-                      height: 1.12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-                const Spacer(),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final item in services.take(4))
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      size: 16,
+                                      color: Color(0xFFE7BF6A),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _FitLine(
+                                        item,
+                                        alignment: Alignment.centerLeft,
+                                        style: const TextStyle(
+                                          color: Color(0xFFFFF5E2),
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ] else if (isStory &&
+                        draft.subheadline.trim().isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      _FitText(
+                        draft.subheadline,
+                        maxLines: 4,
+                        style: const TextStyle(
+                          color: Color(0xFFD0BEAA),
+                          fontSize: 16.5,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                    if (draft.highlight.trim().isNotEmpty) ...[
+                      SizedBox(height: isStory ? 10 : 6),
+                      _FitLine(
+                        draft.highlight,
+                        style: TextStyle(
+                          fontFamily: 'DancingScript',
+                          color: const Color(0xFFF2CF7F),
+                          fontSize: isStory ? 28 : 21,
+                          height: 1.12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
                 _goldDivider(width: 110),
                 SizedBox(height: isStory ? 7 : 4),
                 if (brand.cleanInstagram.isNotEmpty)
-                  Text(
+                  _FitLine(
                     brand.cleanInstagram,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFFFF3DD),
-                      fontSize: 12,
+                    style: TextStyle(
+                      color: const Color(0xFFFFF3DD),
+                      fontSize: isStory ? 15 : 13.5,
                       letterSpacing: 0.4,
                     ),
                   ),
@@ -768,18 +844,16 @@ class _BlackGoldArt extends StatelessWidget {
                     children: [
                       const Icon(
                         Icons.chat_rounded,
-                        size: 15,
+                        size: 18,
                         color: Color(0xFFE7BF6A),
                       ),
                       const SizedBox(width: 6),
                       Flexible(
-                        child: Text(
+                        child: _FitLine(
                           brand.whatsapp,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: const Color(0xFFF3D282),
-                            fontSize: isStory ? 16 : 13.5,
+                            fontSize: isStory ? 20 : 16.5,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.6,
                           ),
@@ -790,14 +864,12 @@ class _BlackGoldArt extends StatelessWidget {
                 ],
                 if (brand.cta.trim().isNotEmpty) ...[
                   const SizedBox(height: 3),
-                  Text(
+                  _FitLine(
                     brand.cta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: 'DancingScript',
                       color: Colors.white,
-                      fontSize: isStory ? 20 : 15,
+                      fontSize: isStory ? 23 : 17,
                       height: 1.12,
                     ),
                   ),
@@ -827,7 +899,7 @@ class _TropicalArt extends StatelessWidget {
         : brand.subtitle;
     final taglineStyle = TextStyle(
       color: Colors.white,
-      fontSize: isStory ? 21 : 14.5,
+      fontSize: isStory ? 24 : 17,
       fontWeight: FontWeight.w800,
       letterSpacing: 0.3,
     );
@@ -862,14 +934,12 @@ class _TropicalArt extends StatelessWidget {
                   borderColor: const Color(0xFFE4C076).withValues(alpha: 0.55),
                 ),
                 SizedBox(height: isStory ? 24 : 8),
-                Text(
+                _FitText(
                   brand.brandName.toUpperCase(),
-                  textAlign: TextAlign.center,
                   maxLines: isStory ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: const Color(0xFFEBD08E),
-                    fontSize: isStory ? 38 : 23,
+                    fontSize: isStory ? 41 : 26,
                     height: 1.0,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1.8,
@@ -884,78 +954,68 @@ class _TropicalArt extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 if (isStory)
-                  Text(
-                    tagline,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: taglineStyle,
-                  )
+                  _FitText(tagline, maxLines: 2, style: taglineStyle)
                 else
                   _FitLine(tagline, style: taglineStyle),
-                const Spacer(),
-                Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: isStory ? 20 : 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.28),
-                    border: Border.all(
-                      color: const Color(0xFFE7C77E),
-                      width: 1.8,
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    children: [
-                      if (draft.kicker.trim().isNotEmpty) ...[
-                        Text(
-                          draft.kicker.toUpperCase(),
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFFF2D48E),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.8,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                      ],
-                      Text(
-                        draft.headline,
-                        textAlign: TextAlign.center,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'DancingScript',
-                          color: Colors.white,
-                          fontSize: isStory ? 31 : 22,
-                          height: 1.12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                _FitBlock(
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: isStory ? 20 : 12,
                       ),
-                      if (isStory && draft.subheadline.trim().isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          draft.subheadline,
-                          textAlign: TextAlign.center,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFFF6E8D5),
-                            fontSize: 12.5,
-                            height: 1.35,
-                          ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        border: Border.all(
+                          color: const Color(0xFFE7C77E),
+                          width: 1.8,
                         ),
-                      ],
-                    ],
-                  ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        children: [
+                          if (draft.kicker.trim().isNotEmpty) ...[
+                            _FitLine(
+                              draft.kicker.toUpperCase(),
+                              style: TextStyle(
+                                color: const Color(0xFFF2D48E),
+                                fontSize: isStory ? 13.5 : 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                          _FitText(
+                            draft.headline,
+                            maxLines: isStory ? 4 : 3,
+                            style: TextStyle(
+                              fontFamily: 'DancingScript',
+                              color: Colors.white,
+                              fontSize: isStory ? 37 : 26,
+                              height: 1.12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (isStory &&
+                              draft.subheadline.trim().isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            _FitText(
+                              draft.subheadline,
+                              maxLines: 4,
+                              style: const TextStyle(
+                                color: Color(0xFFF6E8D5),
+                                fontSize: 16,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const Spacer(),
                 Builder(
                   builder: (_) {
                     final hasWhatsapp = brand.whatsapp.trim().isNotEmpty;
@@ -992,13 +1052,11 @@ class _TropicalArt extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 7),
                                       Flexible(
-                                        child: Text(
+                                        child: _FitLine(
                                           brand.whatsapp,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             color: const Color(0xFFEBD08E),
-                                            fontSize: isStory ? 17 : 14,
+                                            fontSize: isStory ? 20 : 17,
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
@@ -1006,23 +1064,19 @@ class _TropicalArt extends StatelessWidget {
                                     ],
                                   ),
                                 if (hasInsta)
-                                  Text(
+                                  _FitLine(
                                     brand.cleanInstagram,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       color: Color(0xFFE5D2BC),
-                                      fontSize: 11,
+                                      fontSize: 13.5,
                                     ),
                                   )
                                 else if (!hasWhatsapp && hasCta)
-                                  Text(
+                                  _FitLine(
                                     brand.cta,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       color: Color(0xFFE5D2BC),
-                                      fontSize: 12,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -1115,25 +1169,21 @@ class _PhotoDayArt extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        _FitLine(
                           brand.brandName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 17,
+                            fontSize: 20,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(
+                        _FitLine(
                           brand.cleanInstagram.isNotEmpty
                               ? brand.cleanInstagram
                               : brand.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xFFF6DFB3),
-                            fontSize: 11,
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -1152,108 +1202,416 @@ class _PhotoDayArt extends StatelessWidget {
                   borderColor: Colors.white.withValues(alpha: 0.35),
                 ),
               ),
-              const Spacer(),
-              Container(
-                padding: EdgeInsets.all(isStory ? 20 : 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1F1008).withValues(alpha: 0.78),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: const Color(0xFFEBC97B).withValues(alpha: 0.55),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (draft.kicker.trim().isNotEmpty) ...[
-                      Text(
-                        draft.kicker.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFFF2CE7A),
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                    Text(
-                      draft.headline,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: isStory ? 24 : 17,
-                        height: 1.15,
-                        fontWeight: FontWeight.w800,
+              _FitBlock(
+                alignment: Alignment.bottomCenter,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.all(isStory ? 20 : 14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1F1008).withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: const Color(0xFFEBC97B).withValues(alpha: 0.55),
                       ),
                     ),
-                    if (isStory && draft.subheadline.trim().isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        draft.subheadline,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFFEBD9C5),
-                          fontSize: 12.5,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
-                    if (draft.highlight.trim().isNotEmpty) ...[
-                      SizedBox(height: isStory ? 12 : 8),
-                      _FitLine(
-                        draft.highlight,
-                        alignment: Alignment.centerLeft,
-                        style: const TextStyle(
-                          color: Color(0xFFF7DA95),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                    if (brand.whatsapp.trim().isNotEmpty) ...[
-                      SizedBox(height: isStory ? 12 : 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE7BA59),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.chat_rounded,
-                              size: 13,
-                              color: Color(0xFF331406),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (draft.kicker.trim().isNotEmpty) ...[
+                          _FitLine(
+                            draft.kicker.toUpperCase(),
+                            style: TextStyle(
+                              color: const Color(0xFFF2CE7A),
+                              fontSize: isStory ? 13.5 : 12,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.1,
                             ),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                brand.whatsapp,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        _FitText(
+                          draft.headline,
+                          maxLines: isStory ? 4 : 3,
+                          textAlign: TextAlign.start,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: isStory ? 29 : 21,
+                            height: 1.15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (isStory && draft.subheadline.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          _FitText(
+                            draft.subheadline,
+                            textAlign: TextAlign.start,
+                            maxLines: 4,
+                            style: const TextStyle(
+                              color: Color(0xFFEBD9C5),
+                              fontSize: 15.5,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                        if (draft.highlight.trim().isNotEmpty) ...[
+                          SizedBox(height: isStory ? 12 : 8),
+                          _FitLine(
+                            draft.highlight,
+                            alignment: Alignment.centerLeft,
+                            style: TextStyle(
+                              color: const Color(0xFFF7DA95),
+                              fontSize: isStory ? 17.5 : 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                        if (brand.whatsapp.trim().isNotEmpty) ...[
+                          SizedBox(height: isStory ? 12 : 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE7BA59),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.chat_rounded,
+                                  size: 16,
                                   color: Color(0xFF331406),
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
                                 ),
-                              ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: _FitLine(
+                                    brand.whatsapp,
+                                    style: const TextStyle(
+                                      color: Color(0xFF331406),
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6. ILUSTRADAS (praia, piscina, coqueiros, biquínis e itens de verão)
+// ---------------------------------------------------------------------------
+
+/// Cores e espaços de uma arte ilustrada. As margens abrem lugar para os
+/// desenhos de [AdScenePainter] ficarem livres de texto.
+class _SceneLook {
+  const _SceneLook({
+    required this.title,
+    required this.kicker,
+    required this.ink,
+    required this.soft,
+    required this.pill,
+    required this.onPill,
+    required this.chip,
+    required this.onChip,
+    required this.bar,
+    this.card,
+    this.story = EdgeInsets.zero,
+    this.square = EdgeInsets.zero,
+  });
+
+  final Color title, kicker, ink, soft, pill, onPill, chip, onChip, bar;
+
+  /// Cartão atrás dos textos, quando o desenho ocupa o fundo todo.
+  final Color? card;
+  final EdgeInsets story, square;
+}
+
+const _sceneLooks = {
+  AdStyle.beach: _SceneLook(
+    title: Color(0xFF9A3412),
+    kicker: Color(0xFF9A3412),
+    ink: Color(0xFF0B3C49),
+    soft: Color(0xFF174D5A),
+    pill: Color(0xFF0B3C49),
+    onPill: Color(0xFFFFE9B8),
+    chip: Color(0xCCFFFFFF),
+    onChip: Color(0xFF0B3C49),
+    bar: Color(0xFF0B3C49),
+    story: EdgeInsets.only(bottom: 150),
+    square: EdgeInsets.only(bottom: 80),
+  ),
+  AdStyle.pool: _SceneLook(
+    title: Color(0xFFFFE27A),
+    kicker: Color(0xFFFFE27A),
+    ink: Colors.white,
+    soft: Color(0xFFEFFCFF),
+    pill: Color(0xFFFFE27A),
+    onPill: Color(0xFF064457),
+    chip: Color(0xCC064457),
+    onChip: Colors.white,
+    bar: Color(0xFF064457),
+    story: EdgeInsets.only(bottom: 128),
+    square: EdgeInsets.only(bottom: 66),
+  ),
+  AdStyle.palms: _SceneLook(
+    title: Color(0xFFFFD37A),
+    kicker: Color(0xFFFFD37A),
+    ink: Color(0xFFFFF6E6),
+    soft: Color(0xFFFFE9D6),
+    pill: Color(0xFFFFD37A),
+    onPill: Color(0xFF35124A),
+    chip: Color(0x66000000),
+    onChip: Color(0xFFFFE9C2),
+    bar: Color(0xFF35124A),
+    story: EdgeInsets.only(bottom: 172),
+    square: EdgeInsets.only(bottom: 82),
+  ),
+  AdStyle.bikiniLine: _SceneLook(
+    title: Color(0xFFB23A1E),
+    kicker: Color(0xFFB23A1E),
+    ink: Color(0xFF5A2310),
+    soft: Color(0xFF6E3A24),
+    pill: Color(0xFFC4452A),
+    onPill: Colors.white,
+    chip: Color(0xFF5A2310),
+    onChip: Color(0xFFFFE9D2),
+    bar: Color(0xFF5A2310),
+    story: EdgeInsets.only(top: 160),
+    square: EdgeInsets.only(top: 82),
+  ),
+  AdStyle.mannequin: _SceneLook(
+    title: Color(0xFF9F4A1D),
+    kicker: Color(0xFF9F4A1D),
+    ink: Color(0xFF4A1D0B),
+    soft: Color(0xFF6A3A22),
+    pill: Color(0xFF4A1D0B),
+    onPill: Color(0xFFFBE3C6),
+    chip: Color(0xFFFFF8EF),
+    onChip: Color(0xFF4A1D0B),
+    bar: Color(0xFF4A1D0B),
+    story: EdgeInsets.only(bottom: 178),
+    square: EdgeInsets.only(right: 122),
+  ),
+  AdStyle.summer: _SceneLook(
+    title: Color(0xFFB4470F),
+    kicker: Color(0xFFB4470F),
+    ink: Color(0xFF4A1D0B),
+    soft: Color(0xFF6A3A22),
+    pill: Color(0xFFF2A93B),
+    onPill: Color(0xFF4A1D0B),
+    chip: Color(0xFF4A1D0B),
+    onChip: Color(0xFFFFE9C2),
+    bar: Color(0xFF4A1D0B),
+    card: Color(0xF2FFFCF4),
+    story: EdgeInsets.only(top: 14, bottom: 92),
+    square: EdgeInsets.only(top: 6, bottom: 12, left: 22, right: 22),
+  ),
+};
+
+class _SceneArt extends StatelessWidget {
+  const _SceneArt({
+    required this.draft,
+    required this.brand,
+    required this.look,
+  });
+  final DayAdDraft draft;
+  final BrandProfile brand;
+  final _SceneLook look;
+
+  Widget _contactBar(bool isStory) {
+    final hasWhatsapp = brand.whatsapp.trim().isNotEmpty;
+    final secondary = brand.cleanInstagram.isNotEmpty
+        ? brand.cleanInstagram
+        : brand.cta.trim();
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 14, vertical: isStory ? 9 : 6),
+      decoration: BoxDecoration(
+        color: look.bar,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _brandMedallion(size: isStory ? 48 : 38),
+          if (hasWhatsapp || secondary.isNotEmpty) ...[
+            const SizedBox(width: 12),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (hasWhatsapp)
+                    _FitLine(
+                      brand.whatsapp.trim(),
+                      alignment: Alignment.centerLeft,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: isStory ? 21 : 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
                       ),
-                    ],
-                  ],
+                    ),
+                  if (secondary.isNotEmpty)
+                    _FitLine(
+                      secondary,
+                      alignment: Alignment.centerLeft,
+                      style: TextStyle(
+                        color: const Color(0xFFFFE3AE),
+                        fontSize: isStory ? 14.5 : 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isStory = draft.format == AdFormat.story;
+    final space = isStory ? look.story : look.square;
+    final narrow = space.horizontal > 100;
+    final highlightStyle = TextStyle(
+      fontFamily: 'DancingScript',
+      color: look.onPill,
+      fontSize: isStory ? 26 : 21,
+      height: narrow ? 1.1 : null,
+      fontWeight: FontWeight.w700,
+    );
+    final texts = _FitBlock(
+      children: [
+        if (draft.kicker.trim().isNotEmpty) ...[
+          _FitText(
+            draft.kicker.toUpperCase(),
+            maxLines: narrow ? 2 : 1,
+            style: TextStyle(
+              color: look.kicker,
+              fontSize: isStory ? 15 : 13,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.2,
+            ),
+          ),
+          SizedBox(height: isStory ? 8 : 4),
+        ],
+        _FitText(
+          draft.headline,
+          maxLines: isStory || narrow ? 4 : 3,
+          style: TextStyle(
+            color: look.ink,
+            fontSize: isStory ? 35 : 26,
+            height: 1.1,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        if (isStory && draft.subheadline.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _FitText(
+            draft.subheadline,
+            maxLines: 4,
+            style: TextStyle(
+              color: look.soft,
+              fontSize: 17,
+              height: 1.3,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        if (draft.highlight.trim().isNotEmpty) ...[
+          SizedBox(height: isStory ? 16 : 9),
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: 18,
+              vertical: isStory ? 8 : 5,
+            ),
+            decoration: BoxDecoration(
+              color: look.pill,
+              borderRadius: BorderRadius.circular(narrow ? 20 : 30),
+            ),
+            child: narrow
+                ? _FitText(draft.highlight, maxLines: 2, style: highlightStyle)
+                : _FitLine(draft.highlight, style: highlightStyle),
+          ),
+        ],
+      ],
+    );
+    final brandName = _FitLine(
+      brand.brandName,
+      style: TextStyle(
+        fontFamily: 'DancingScript',
+        color: look.title,
+        fontSize: isStory ? 36 : 26,
+        height: 1.1,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+    final content = Column(
+      children: [
+        brandName,
+        SizedBox(height: isStory ? 6 : 2),
+        texts,
+      ],
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Em camada própria, rolar a tela não refaz o desenho.
+        RepaintBoundary(
+          child: CustomPaint(painter: AdScenePainter(draft.style)),
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: isStory ? 22 : 18,
+            vertical: isStory ? 26 : 14,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: _weatherChip(
+                  draft: draft,
+                  background: look.chip,
+                  foreground: look.onChip,
                 ),
               ),
+              Expanded(
+                child: Padding(
+                  padding:
+                      space + EdgeInsets.symmetric(vertical: isStory ? 10 : 5),
+                  child: look.card == null
+                      ? content
+                      : Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isStory ? 18 : 14,
+                            vertical: isStory ? 16 : 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: look.card,
+                            borderRadius: BorderRadius.circular(26),
+                          ),
+                          child: content,
+                        ),
+                ),
+              ),
+              _contactBar(isStory),
             ],
           ),
         ),
@@ -1428,13 +1786,33 @@ class _TropicalSunPainter extends CustomPainter {
       ..color = const Color(0xFF0E161B).withValues(alpha: 0.32);
     final leftFrond = Path()
       ..moveTo(0, 0)
-      ..quadraticBezierTo(size.width * 0.28, size.height * 0.04, size.width * 0.36, size.height * 0.14)
-      ..quadraticBezierTo(size.width * 0.16, size.height * 0.12, 0, size.height * 0.22)
+      ..quadraticBezierTo(
+        size.width * 0.28,
+        size.height * 0.04,
+        size.width * 0.36,
+        size.height * 0.14,
+      )
+      ..quadraticBezierTo(
+        size.width * 0.16,
+        size.height * 0.12,
+        0,
+        size.height * 0.22,
+      )
       ..close();
     final rightFrond = Path()
       ..moveTo(size.width, 0)
-      ..quadraticBezierTo(size.width * 0.72, size.height * 0.04, size.width * 0.64, size.height * 0.14)
-      ..quadraticBezierTo(size.width * 0.84, size.height * 0.12, size.width, size.height * 0.22)
+      ..quadraticBezierTo(
+        size.width * 0.72,
+        size.height * 0.04,
+        size.width * 0.64,
+        size.height * 0.14,
+      )
+      ..quadraticBezierTo(
+        size.width * 0.84,
+        size.height * 0.12,
+        size.width,
+        size.height * 0.22,
+      )
       ..close();
     canvas.drawPath(leftFrond, leafPaint);
     canvas.drawPath(rightFrond, leafPaint);

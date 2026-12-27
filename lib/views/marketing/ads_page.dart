@@ -95,7 +95,7 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
     final accepted = await confirm(
       context,
       'Restaurar artes desta semana?',
-      'Os textos, estilos e climas editados voltarão para as sugestões automáticas. As fotos escolhidas e as marcas de publicado desta semana também serão apagadas.',
+      'Os textos, estilos e climas editados voltarão para as sugestões automáticas, e os dias fechados voltarão a abrir. As fotos escolhidas e as marcas de publicado desta semana também serão apagadas.',
       'Restaurar',
     );
     if (!accepted) return;
@@ -304,6 +304,15 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
               onSelected: (value) =>
                   _ads.markPublished(draft, published: value),
             ),
+            FilterChip(
+              tooltip: draft.closed
+                  ? 'Voltar ao anúncio normal'
+                  : 'Avisar que não haverá atendimento',
+              label: Text(draft.closed ? 'Fechado' : 'Marcar fechado'),
+              selected: draft.closed,
+              onSelected: (value) =>
+                  setDayClosed(context, draft, closed: value),
+            ),
           ],
         ),
         const SizedBox(height: 14),
@@ -498,6 +507,7 @@ class _DayThumb extends StatelessWidget {
         if (today) 'Hoje',
         AdCopyBank.weekdayName(draft.weekday),
         'dia ${draft.date.day}',
+        if (draft.closed) 'fechado',
         if (draft.published) 'publicado',
       ].join(', '),
       excludeSemantics: true,

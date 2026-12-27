@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:agendador_bronzeamento/marketing/ad_controller.dart';
 import 'package:agendador_bronzeamento/marketing/ad_copy_bank.dart';
 import 'package:agendador_bronzeamento/marketing/ad_models.dart';
@@ -22,6 +23,40 @@ Future<void> showBrandProfileDialog(BuildContext context) async {
     if (context.mounted) message(context, 'Dados da marca atualizados.');
   }
 }
+
+/// Troca a arte do dia pelo aviso de que não haverá atendimento, ou de volta.
+/// Ao fechar, avisa quais artes por publicar ainda podem convidar para o dia.
+Future<void> setDayClosed(
+  BuildContext context,
+  DayAdDraft draft, {
+  required bool closed,
+}) async {
+  if (!await _mayReplaceText(context, draft)) return;
+  final ads = Get.find<AdController>();
+  await ads.setClosed(draft, closed: closed);
+  if (!closed) return;
+  final arts = await ads.artsMentioning(draft.date);
+  if (arts.isEmpty || !context.mounted) return;
+  final names = arts
+      .map((d) => AdCopyBank.weekdayName(d.weekday).toLowerCase())
+      .join(' e ');
+  message(
+    context,
+    arts.length == 1
+        ? 'Confira a arte de $names: ela pode convidar para este dia.'
+        : 'Confira as artes de $names: elas podem convidar para este dia.',
+  );
+}
+
+/// Pede confirmação antes de uma frase pronta apagar um texto digitado.
+Future<bool> _mayReplaceText(BuildContext context, DayAdDraft draft) async =>
+    !AdCopyBank.hasCustomText(draft) ||
+    await confirm(
+      context,
+      'Trocar o texto digitado?',
+      'A frase pronta vai substituir todos os textos desta arte, inclusive os que você digitou.',
+      'Trocar',
+    );
 
 enum _Part {
   text('Texto'),
@@ -110,16 +145,7 @@ class _AdEditorPageState extends State<AdEditorPage> {
   }
 
   Future<void> _newPhrase(DayAdDraft draft) async {
-    if (AdCopyBank.hasCustomText(draft) &&
-        !await confirm(
-          context,
-          'Trocar o texto digitado?',
-          'A frase pronta vai substituir todos os textos desta arte, inclusive os que você digitou.',
-          'Trocar',
-        )) {
-      return;
-    }
-    await _ads.cycleCopy(draft);
+    if (await _mayReplaceText(context, draft)) await _ads.cycleCopy(draft);
   }
 
   List<Widget> _text(DayAdDraft draft) {
@@ -152,6 +178,14 @@ class _AdEditorPageState extends State<AdEditorPage> {
         icon: const Icon(Icons.edit_outlined, size: 18),
         label: const Text('Editar textos'),
       ),
+      const SizedBox(height: 10),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Não haverá atendimento neste dia'),
+        subtitle: const Text('A arte vira um aviso, com frases próprias.'),
+        value: draft.closed,
+        onChanged: (value) => setDayClosed(context, draft, closed: value),
+      ),
     ];
   }
 
@@ -173,25 +207,24 @@ class _AdEditorPageState extends State<AdEditorPage> {
       ),
       const SizedBox(height: 18),
       Text('Estilo', style: theme.textTheme.titleSmall),
+      Text(
+        'Deslize para ver os ${AdStyle.values.length} modelos.',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
       const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final style in AdStyle.values)
-            ChoiceChip(
-              label: Text(style.label),
-              selected: draft.style == style,
-              onSelected: (_) => _ads.updateDraft(
-                draft.copyWith(
-                  style: style,
-                  showExtraServices: style == AdStyle.blackGold
-                      ? (draft.showExtraServices || brand.showExtraServices)
-                      : draft.showExtraServices,
-                ),
-              ),
-            ),
-        ],
+      _StylePicker(
+        draft: draft,
+        brand: brand,
+        onSelected: (style) => _ads.updateDraft(
+          draft.copyWith(
+            style: style,
+            showExtraServices: style == AdStyle.blackGold
+                ? (draft.showExtraServices || brand.showExtraServices)
+                : draft.showExtraServices,
+          ),
+        ),
       ),
       if (draft.style == AdStyle.photoDay) ...[
         const SizedBox(height: 12),
@@ -264,7 +297,9 @@ class _AdEditorPageState extends State<AdEditorPage> {
       ),
       const SizedBox(height: 10),
       Text(
-        draft.weatherChosen
+        draft.closed
+            ? 'Este dia está marcado como fechado: o clima não aparece na arte.'
+            : draft.weatherChosen
             ? 'Escolhido por você: a previsão não muda este dia. Toque de novo no clima marcado para voltar à previsão.'
             : 'Toque num clima para fixá-lo neste dia.',
         style: theme.textTheme.bodySmall?.copyWith(
@@ -335,6 +370,102 @@ class _AdEditorPageState extends State<AdEditorPage> {
       ),
     );
   });
+}
+
+/// Miniaturas da arte do dia em cada estilo, lado a lado.
+class _StylePicker extends StatefulWidget {
+  const _StylePicker({
+    required this.draft,
+    required this.brand,
+    required this.onSelected,
+  });
+  final DayAdDraft draft;
+  final BrandProfile brand;
+  final ValueChanged<AdStyle> onSelected;
+
+  @override
+  State<_StylePicker> createState() => _StylePickerState();
+}
+
+class _StylePickerState extends State<_StylePicker> {
+  static const _width = 92.0, _gap = 8.0;
+
+  /// Começa com o estilo em uso à vista e um pedaço do anterior ao lado.
+  late final _scroll = ScrollController(
+    initialScrollOffset: math.max(
+      0,
+      (widget.draft.style.index - 0.5) * (_width + _gap),
+    ),
+  );
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return SingleChildScrollView(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final style in AdStyle.values)
+            Padding(
+              padding: const EdgeInsets.only(right: _gap),
+              child: Semantics(
+                button: true,
+                selected: widget.draft.style == style,
+                label: '${style.label}: ${style.description}',
+                excludeSemantics: true,
+                onTap: () => widget.onSelected(style),
+                child: InkWell(
+                  onTap: () => widget.onSelected(style),
+                  borderRadius: BorderRadius.circular(14),
+                  child: SizedBox(
+                    width: _width,
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: widget.draft.style == style
+                                ? scheme.primary
+                                : scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: AdCanvas(
+                            draft: widget.draft.copyWith(style: style),
+                            brand: widget.brand,
+                            borderRadius: 10,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          style.label,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: widget.draft.style == style
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EditAdTextsDialog extends StatefulWidget {

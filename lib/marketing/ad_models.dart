@@ -1,4 +1,10 @@
 enum AdStyle {
+  beach('beach', 'Praia', 'Mar, areia, coqueiro e guarda-sol'),
+  pool('pool', 'Piscina', 'Água azul, boia e deck'),
+  palms('palms', 'Coqueiros', 'Silhuetas ao entardecer'),
+  bikiniLine('bikini_line', 'Varal de Biquínis', 'Biquínis coloridos no varal'),
+  mannequin('mannequin', 'Manequins', 'Modelos de biquíni na vitrine'),
+  summer('summer', 'Itens de Verão', 'Chapéu, óculos, chinelo e água de coco'),
   solar('solar', 'Solar Dourado', 'Vibrante e ensolarado'),
   boutique('boutique', 'Boutique Creme', 'Clean com a logo da marca'),
   blackGold('black_gold', 'Luxo Black & Gold', 'Preto e ouro sofisticado'),
@@ -204,11 +210,13 @@ class DayAdDraft {
     this.published = false,
     this.temperatureC,
     this.weatherChosen = false,
+    this.closed = false,
   });
 
-  /// Marca, na própria coluna `weather`, o clima escolhido à mão. Assim o
-  /// banco e os backups continuam na mesma versão.
+  /// Marcam, na própria coluna `weather`, o clima escolhido à mão e o dia sem
+  /// atendimento. Assim o banco e os backups continuam na mesma versão.
   static const _chosenSuffix = ':manual';
+  static const _closedSuffix = ':fechado';
 
   final String weekKey;
   final int weekday; // 1 = Segunda .. 7 = Domingo
@@ -229,6 +237,9 @@ class DayAdDraft {
   /// O clima foi escolhido à mão e a previsão não deve trocá-lo.
   final bool weatherChosen;
 
+  /// Não haverá atendimento: a arte vira um aviso e deixa de citar o clima.
+  final bool closed;
+
   String get storageKey => '${weekKey}_$weekday';
 
   DayAdDraft copyWith({
@@ -247,6 +258,7 @@ class DayAdDraft {
     int? temperatureC,
     bool clearTemperature = false,
     bool? weatherChosen,
+    bool? closed,
   }) => DayAdDraft(
     weekKey: weekKey,
     weekday: weekday,
@@ -264,6 +276,7 @@ class DayAdDraft {
     published: published ?? this.published,
     temperatureC: clearTemperature ? null : (temperatureC ?? this.temperatureC),
     weatherChosen: weatherChosen ?? this.weatherChosen,
+    closed: closed ?? this.closed,
   );
 
   Map<String, Object?> toMap() => {
@@ -271,9 +284,11 @@ class DayAdDraft {
     'weekday': weekday,
     'style': style.dbValue,
     'format': format.dbValue,
-    'weather': weatherChosen
-        ? '${weather.dbValue}$_chosenSuffix'
-        : weather.dbValue,
+    'weather': [
+      weather.dbValue,
+      if (weatherChosen) _chosenSuffix,
+      if (closed) _closedSuffix,
+    ].join(),
     'kicker': kicker,
     'headline': headline,
     'subheadline': subheadline,
@@ -293,11 +308,10 @@ class DayAdDraft {
     date: date,
     style: AdStyle.fromDb(map['style'] as String?),
     format: AdFormat.fromDb(map['format'] as String?),
-    weather: WeatherMood.fromDb(
-      (map['weather'] as String?)?.replaceFirst(_chosenSuffix, ''),
-    ),
+    weather: WeatherMood.fromDb((map['weather'] as String?)?.split(':').first),
     weatherChosen:
-        (map['weather'] as String?)?.endsWith(_chosenSuffix) ?? false,
+        (map['weather'] as String?)?.contains(_chosenSuffix) ?? false,
+    closed: (map['weather'] as String?)?.contains(_closedSuffix) ?? false,
     kicker: (map['kicker'] as String?) ?? '',
     headline: (map['headline'] as String?) ?? '',
     subheadline: (map['subheadline'] as String?) ?? '',

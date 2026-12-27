@@ -270,61 +270,214 @@ class AdCopyBank {
     ],
     7: [
       AdCopyTemplate(
-        kicker: 'DOMINGO • AGENDA DA SEMANA',
-        headline: 'Já garantiu seu bronze para esta semana?',
+        kicker: 'DOMINGO DE SOL',
+        headline: 'Domingo também é dia de marquinha',
         subheadline:
-            'Agenda aberta de segunda a sábado. Escolha seu melhor dia e horário!',
-        highlight: 'Atendimento amanhã',
+            'Aproveite o dia livre para relaxar ao sol e sair com o bronze renovado.',
+        highlight: 'Atendimento neste domingo',
         defaultWeather: WeatherMood.weekendSun,
       ),
       AdCopyTemplate(
-        kicker: 'PLANEJE SUA SEMANA',
-        headline: 'Comece amanhã cuidando da sua beleza',
+        kicker: 'DOMINGO ABERTO PARA VOCÊ',
+        headline: 'Seu momento de bronze é hoje',
         subheadline:
-            'Reserve sua maca ainda hoje e comece a segunda-feira com tudo.',
-        highlight: 'Agenda aberta pelo WhatsApp',
-        defaultWeather: WeatherMood.sunny,
+            'Sol, cuidado e tranquilidade para fechar a semana com a pele dourada.',
+        highlight: 'Consulte os horários de hoje',
+        defaultWeather: WeatherMood.strongSun,
+      ),
+      AdCopyTemplate(
+        kicker: 'DOMINGO DOURADO',
+        headline: 'Venha pegar sua cor neste domingo',
+        subheadline:
+            'Bronzeamento natural com cada virada acompanhada de perto, do início ao fim.',
+        highlight: 'Garanta sua maca para hoje',
+        defaultWeather: WeatherMood.hotDay,
       ),
       AdCopyTemplate(
         kicker: 'DOMINGO DE DESCANSO',
-        headline: 'Semana nova, marquinha renovada',
+        headline: 'Descanse e planeje seu próximo bronze',
         subheadline:
-            'Aproveite nossos pacotes personalizados para manter o bronze sempre em dia.',
-        highlight: 'Horários abertos para segunda',
+            'Escolha com calma o melhor dia da semana para renovar sua marquinha.',
+        highlight: 'Agenda da semana aberta',
         defaultWeather: WeatherMood.partlyCloudy,
       ),
       AdCopyTemplate(
-        kicker: 'ATENDIMENTO AMANHÃ',
-        headline: 'Venha reativar sua melanina nesta semana',
+        kicker: 'DOMINGO É DIA DE BRONZE',
+        headline: 'Troque o sofá pelo sol e saia radiante',
         subheadline:
-            'Nosso espaço esperando por você com qualidade e profissionalismo.',
-        highlight: 'Agende seu horário',
+            'Domingo é um dos dias mais procurados. Chame cedo para conseguir seu horário.',
+        highlight: 'Vagas limitadas neste domingo',
+        defaultWeather: WeatherMood.strongSun,
+      ),
+      AdCopyTemplate(
+        kicker: 'FIM DE SEMANA COM MARQUINHA',
+        headline: 'O domingo perfeito começa ao sol',
+        subheadline:
+            'Relaxe, cuide de você e comece a semana com a autoestima lá em cima.',
+        highlight: 'Atendimento por agendamento',
+        defaultWeather: WeatherMood.sunny,
+      ),
+      AdCopyTemplate(
+        kicker: 'SOL DE DOMINGO',
+        headline: 'Feche a semana com a marquinha em dia',
+        subheadline:
+            'Pele iluminada, hidratação e técnica para um resultado bonito e natural.',
+        highlight: 'Chame no WhatsApp e venha hoje',
+        defaultWeather: WeatherMood.weekendSun,
+      ),
+      AdCopyTemplate(
+        kicker: 'SEMANA NOVA CHEGANDO',
+        headline: 'Que tal começar a segunda bronzeada?',
+        subheadline:
+            'Reserve hoje mesmo seu horário e comece a semana com tudo.',
+        highlight: 'Horários abertos para segunda',
         defaultWeather: WeatherMood.sunny,
       ),
     ],
   };
 
+  /// Frases de domingo até a versão 2.9, que tratavam o dia como fechado.
+  /// Só servem para reconhecer e trocar as que ficaram salvas.
+  static const List<AdCopyTemplate> _retiredSunday = [
+    AdCopyTemplate(
+      kicker: 'DOMINGO • AGENDA DA SEMANA',
+      headline: 'Já garantiu seu bronze para esta semana?',
+      subheadline:
+          'Agenda aberta de segunda a sábado. Escolha seu melhor dia e horário!',
+      highlight: 'Atendimento amanhã',
+    ),
+    AdCopyTemplate(
+      kicker: 'PLANEJE SUA SEMANA',
+      headline: 'Comece amanhã cuidando da sua beleza',
+      subheadline:
+          'Reserve sua maca ainda hoje e comece a segunda-feira com tudo.',
+      highlight: 'Agenda aberta pelo WhatsApp',
+    ),
+    AdCopyTemplate(
+      kicker: 'DOMINGO DE DESCANSO',
+      headline: 'Semana nova, marquinha renovada',
+      subheadline:
+          'Aproveite nossos pacotes personalizados para manter o bronze sempre em dia.',
+      highlight: 'Horários abertos para segunda',
+    ),
+    AdCopyTemplate(
+      kicker: 'ATENDIMENTO AMANHÃ',
+      headline: 'Venha reativar sua melanina nesta semana',
+      subheadline:
+          'Nosso espaço esperando por você com qualidade e profissionalismo.',
+      highlight: 'Agende seu horário',
+    ),
+  ];
+
   static List<AdCopyTemplate> copiesForWeekday(int weekday) =>
       _byWeekday[weekday.clamp(1, 7)]!;
 
+  /// Avisos de que não haverá atendimento. A frase principal sempre diz isso
+  /// por inteiro: em alguns formatos o texto complementar não aparece.
+  static List<AdCopyTemplate> closedCopies(int weekday) {
+    final name = weekdayName(weekday).toLowerCase();
+    final thisDay = '${weekday >= 6 ? 'neste' : 'nesta'} $name';
+    final start = 'N${thisDay.substring(1)}';
+    return [
+      AdCopyTemplate(
+        kicker: 'AVISO IMPORTANTE',
+        headline: '$start não haverá atendimento',
+        subheadline:
+            'Agradecemos a compreensão. Escolha outro dia e garanta seu horário com a gente.',
+        highlight: 'Agende para outro dia',
+      ),
+      AdCopyTemplate(
+        kicker: 'ESPAÇO FECHADO',
+        headline: '$start não vamos abrir',
+        subheadline:
+            'Chame no WhatsApp para ver os próximos dias disponíveis e deixar seu bronze marcado.',
+        highlight: 'Consulte os próximos horários',
+      ),
+      AdCopyTemplate(
+        kicker: 'PAUSA PARA DESCANSO',
+        headline: '$start não teremos bronze',
+        subheadline:
+            'Uma pausa para recarregar as energias e voltar com todo o cuidado que você merece.',
+        highlight: 'Voltamos em breve',
+      ),
+      AdCopyTemplate(
+        kicker: 'AVISO DE AGENDA',
+        headline: 'O espaço estará fechado $thisDay',
+        subheadline:
+            'Aproveite para planejar com calma a sua próxima marquinha.',
+        highlight: 'Reserve seu próximo horário',
+      ),
+      AdCopyTemplate(
+        kicker: 'FERIADO',
+        headline: 'Feriado: não haverá atendimento $thisDay',
+        subheadline:
+            'Desejamos um ótimo descanso. Chame no WhatsApp para marcar outro dia.',
+        highlight: 'Agende para depois do feriado',
+      ),
+    ];
+  }
+
+  /// Aviso sugerido ao fechar o dia. Varia ao longo da semana e deixa o de
+  /// feriado, que nem sempre se aplica, só para quem toca em "Nova frase".
+  static AdCopyTemplate closedCopyFor(int weekday) {
+    final options = closedCopies(weekday);
+    return options[(weekday - 1) % (options.length - 1)];
+  }
+
+  static bool _uses(DayAdDraft draft, AdCopyTemplate copy) =>
+      copy.kicker == draft.kicker &&
+      copy.headline == draft.headline &&
+      copy.subheadline == draft.subheadline &&
+      copy.highlight == draft.highlight;
+
+  /// Se o rascunho ainda traz, sem nenhuma edição, uma frase aposentada.
+  static bool hasRetiredText(DayAdDraft draft) =>
+      draft.weekday == 7 && _retiredSunday.any((copy) => _uses(draft, copy));
+
+  /// Se os textos do rascunho citam [day], pelo nome ou como "amanhã".
+  static bool mentionsDay(DayAdDraft draft, DateTime day) {
+    final text = [
+      draft.kicker,
+      draft.headline,
+      draft.subheadline,
+      draft.highlight,
+    ].join(' ').toLowerCase();
+    final date = draft.date;
+    return text.contains(
+          weekdayName(day.weekday).split('-').first.toLowerCase(),
+        ) ||
+        (text.contains('amanhã') &&
+            DateTime(date.year, date.month, date.day + 1) == day);
+  }
+
   /// Se os textos do rascunho não são uma das frases prontas daquele dia.
   static bool hasCustomText(DayAdDraft draft) =>
-      !copiesForWeekday(draft.weekday).any(
-        (copy) =>
-            copy.kicker == draft.kicker &&
-            copy.headline == draft.headline &&
-            copy.subheadline == draft.subheadline &&
-            copy.highlight == draft.highlight,
-      );
+      !hasRetiredText(draft) &&
+      !(draft.closed
+              ? closedCopies(draft.weekday)
+              : copiesForWeekday(draft.weekday))
+          .any((copy) => _uses(draft, copy));
 
-  static List<AdStyle> get _weeklyStyleRotation => const [
+  /// Aviso seguinte ao que está no rascunho, ou o primeiro se foi digitado.
+  static AdCopyTemplate nextClosedCopy(DayAdDraft draft) {
+    final options = closedCopies(draft.weekday);
+    final current = options.indexWhere((copy) => _uses(draft, copy));
+    return options[(current + 1) % options.length];
+  }
+
+  /// Ordem dos estilos ao longo dos dias, alternando ilustrados e clássicos.
+  /// "Foto do Dia" fica de fora porque depende de uma foto escolhida.
+  static const List<AdStyle> _styleRotation = [
+    AdStyle.beach,
     AdStyle.boutique,
+    AdStyle.bikiniLine,
     AdStyle.solar,
-    AdStyle.tropical,
+    AdStyle.pool,
     AdStyle.blackGold,
-    AdStyle.solar,
+    AdStyle.summer,
     AdStyle.tropical,
-    AdStyle.boutique,
+    AdStyle.mannequin,
+    AdStyle.palms,
   ];
 
   /// Gera os 7 rascunhos automáticos para a semana que começa em [monday].
@@ -335,7 +488,6 @@ class AdCopyBank {
     final start = mondayOf(monday);
     final key = weekKeyFor(start);
     final seed = weekSeed(start);
-    final styles = AdStyle.values.where((s) => s != AdStyle.photoDay).toList();
 
     return List.generate(7, (i) {
       final weekday = i + 1;
@@ -343,10 +495,9 @@ class AdCopyBank {
       final copies = copiesForWeekday(weekday);
       final copyIndex = (seed + i) % copies.length;
       final copy = copies[copyIndex];
-      // Garante variedade visual dentro da semana e rotação a cada nova semana.
-      final baseStyle = _weeklyStyleRotation[i];
-      final baseIdx = styles.indexOf(baseStyle);
-      final style = styles[(baseIdx + seed) % styles.length];
+      // A sequência continua de uma semana para a outra: não repete estilo
+      // dentro da semana e passa por todos a cada duas.
+      final style = _styleRotation[(seed * 7 + i) % _styleRotation.length];
       return DayAdDraft(
         weekKey: key,
         weekday: weekday,
@@ -380,11 +531,14 @@ class AdCopyBank {
       '#MarquinhaPerfeita',
     ].join(' ');
     final lines = <String>[
-      '☀️ ${draft.headline}',
+      '${draft.closed ? '📢' : '☀️'} ${draft.headline}',
       if (draft.subheadline.trim().isNotEmpty) draft.subheadline.trim(),
       '',
       if (draft.highlight.trim().isNotEmpty) '✨ ${draft.highlight.trim()}',
-      '🌤️ ${draft.weather.badgeText}$tempText — ${weekdayName(draft.weekday)}',
+      if (draft.closed)
+        '📅 Fechado — ${weekdayName(draft.weekday)}'
+      else
+        '🌤️ ${draft.weather.badgeText}$tempText — ${weekdayName(draft.weekday)}',
       if (brand.whatsapp.trim().isNotEmpty)
         '📲 ${brand.cta}: ${brand.whatsapp.trim()}',
       if (brand.cleanInstagram.isNotEmpty) '📸 ${brand.cleanInstagram}',

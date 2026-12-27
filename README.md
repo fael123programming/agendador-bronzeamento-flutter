@@ -6,7 +6,7 @@ Aplicativo Flutter de gestão de macas, clientes, histórico e receita. A interf
 
 - **Macas**: mostra primeiro quem precisa de você (iniciar a próxima virada ou salvar o bronze) e depois as viradas em andamento, da que vence antes para a que vence depois. Tocar numa maca abre os tempos, as próximas viradas, o encerramento antecipado e o cancelamento.
 - **Clientes**: busca, ordenação e a ficha de cada cliente, com observações, pacotes e bronzes. **Editar** abre o cadastro.
-- **Anúncios**: a arte de hoje pronta para compartilhar e as outras seis da semana.
+- **Anúncios**: a arte de hoje pronta para compartilhar e as outras seis da semana. São onze estilos, seis deles ilustrados com praia, piscina, coqueiros e biquínis. **Marcar fechado** troca a arte do dia por um aviso de que não haverá atendimento.
 - **Resumo**: receita, bronzes, clientes novas, pacotes e atendimentos por mês, por ano ou de todo o histórico.
 - **Ajustes** fica na engrenagem do topo (na barra lateral, em telas largas) e reúne tempos e preço, toque do alarme, alertas, backup e atualizações.
 

@@ -12,6 +12,7 @@ import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_canvas.dart';
 import 'package:agendador_bronzeamento/views/marketing/ad_editor_page.dart';
+import 'package:agendador_bronzeamento/views/marketing/ad_scenes.dart';
 import 'package:agendador_bronzeamento/views/marketing/ads_page.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/database/database.dart';
 import 'package:decimal/decimal.dart';
@@ -20,6 +21,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:path/path.dart' as p;
 import 'support.dart';
 
 /// Fontes reais do app: a fonte padrão dos testes é bem mais larga e acusaria
@@ -357,11 +359,13 @@ void main() {
       expect(longest.length, 50); // limite do campo
       var checked = 0;
       final cut = <String>[], tiny = <String>[];
+      final seen = <String>{};
       for (final day in AdCopyBank.generateWeek(DateTime(2026, 12, 21))) {
         final texts = {
           for (final c in AdCopyBank.copiesForWeekday(day.weekday)) c.highlight,
+          for (final c in AdCopyBank.closedCopies(day.weekday)) c.highlight,
           longest,
-        };
+        }.where(seen.add).toList();
         for (final text in texts) {
           for (final style in AdStyle.values) {
             for (final format in AdFormat.values) {
@@ -405,6 +409,463 @@ void main() {
       expect(checked, greaterThan(280));
       expect(cut, isEmpty);
       expect(tiny, isEmpty, reason: 'Texto pequeno demais para ler');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('todas as frases prontas saem inteiras e legíveis nas artes', (
+    tester,
+  ) async {
+    screen(tester, const Size(3960, 1000));
+    // Menor letra aceita, na medida de 360 px de largura da arte.
+    const smallest = {'kicker': 10, 'headline': 18, 'subheadline': 14};
+    final problems = <String>{};
+    for (final day in AdCopyBank.generateWeek(DateTime(2026, 12, 21))) {
+      for (final (closed, copies) in [
+        (false, AdCopyBank.copiesForWeekday(day.weekday)),
+        // Os avisos só mudam no nome do dia.
+        if (day.weekday >= 5) (true, AdCopyBank.closedCopies(day.weekday)),
+      ]) {
+        for (final copy in copies) {
+          final draft = day.copyWith(
+            closed: closed,
+            kicker: copy.kicker,
+            headline: copy.headline,
+            subheadline: copy.subheadline,
+            highlight: copy.highlight,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: bronzeTheme(Brightness.light),
+              home: Scaffold(
+                body: Wrap(
+                  children: [
+                    for (final format in AdFormat.values)
+                      for (final style in AdStyle.values)
+                        SizedBox(
+                          key: ValueKey((style, format)),
+                          width: 360,
+                          child: AdCanvas(
+                            draft: draft.copyWith(style: style, format: format),
+                            brand: BrandProfile.defaults,
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          for (final format in AdFormat.values) {
+            for (final style in AdStyle.values) {
+              for (final MapEntry(key: field, value: text) in {
+                'kicker': copy.kicker,
+                'headline': copy.headline,
+                // O formato quadrado não mostra o texto complementar.
+                if (format == AdFormat.story) 'subheadline': copy.subheadline,
+              }.entries) {
+                final where = '$field ${style.name} ${format.name}: $text';
+                final found = find.descendant(
+                  of: find.descendant(
+                    of: find.byKey(ValueKey((style, format))),
+                    matching: find.text(text),
+                  ),
+                  matching: find.byType(RichText),
+                );
+                expect(found, findsOneWidget, reason: where);
+                final paragraph =
+                    tester.renderObject(found) as RenderParagraph;
+                final size =
+                    paragraph.text.style!.fontSize! *
+                    paragraph.getTransformTo(null).getMaxScaleOnAxis();
+                if (paragraph.didExceedMaxLines) problems.add('cortado $where');
+                if (size < smallest[field]!) {
+                  problems.add('${size.toStringAsFixed(1)} px $where');
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(problems, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('revisão das artes', () {
+    Future<void> show(WidgetTester tester, List<DayAdDraft> drafts) =>
+        tester.pumpWidget(
+          MaterialApp(
+            theme: bronzeTheme(Brightness.light),
+            home: Scaffold(
+              body: Wrap(
+                children: [
+                  for (final draft in drafts)
+                    SizedBox(
+                      width: 360,
+                      child: AdCanvas(
+                        draft: draft,
+                        brand: BrandProfile.defaults,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('nenhuma palavra é partida ao meio', (tester) async {
+      screen(tester, const Size(3960, 1000));
+      final base = AdCopyBank.generateWeek(DateTime(2026, 12, 21)).last;
+      final headlines = {
+        'Bronzeamento é vida',
+        'Superpromoção!!! Só hoje',
+        'Bronzeamento personalizadíssimo hoje',
+        for (var day = 1; day <= 7; day++) ...[
+          for (final c in AdCopyBank.copiesForWeekday(day)) c.headline,
+          for (final c in AdCopyBank.closedCopies(day)) c.headline,
+        ],
+      };
+      final broken = <String>{};
+      for (final headline in headlines) {
+        await show(tester, [
+          for (final format in AdFormat.values)
+            for (final style in AdStyle.values)
+              base.copyWith(style: style, format: format, headline: headline),
+        ]);
+        for (final element
+            in find
+                .descendant(
+                  of: find.text(headline),
+                  matching: find.byType(RichText),
+                )
+                .evaluate()) {
+          final paragraph = element.renderObject! as RenderParagraph;
+          for (final word in RegExp(
+            r'[^\s-]+',
+          ).allMatches(headline)) {
+            final boxes = paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: word.start, extentOffset: word.end),
+            );
+            if (boxes.map((b) => b.top.round()).toSet().length > 1) {
+              broken.add('${word[0]} em "$headline"');
+            }
+          }
+        }
+      }
+      expect(broken, isEmpty);
+    });
+
+    testWidgets('serviços do Black & Gold ficam ao lado das estrelas', (
+      tester,
+    ) async {
+      screen(tester, const Size(360, 800));
+      await show(tester, [
+        AdCopyBank.generateWeek(
+          DateTime(2026, 12, 21),
+        ).last.copyWith(style: AdStyle.blackGold, showExtraServices: true),
+      ]);
+      final stars = find.byIcon(Icons.star_rounded);
+      final services = BrandProfile.defaults.serviceList;
+      expect(stars, findsNWidgets(services.length));
+      for (final (i, service) in services.indexed) {
+        final gap =
+            tester.getRect(find.text(service)).left -
+            tester.getRect(stars.at(i)).right;
+        expect(gap, closeTo(8, 1), reason: service);
+      }
+    });
+
+    testWidgets('quebras digitadas a mais não encolhem nem cortam o texto', (
+      tester,
+    ) async {
+      screen(tester, const Size(3960, 1000));
+      final base = AdCopyBank.generateWeek(DateTime(2026, 12, 21)).last;
+      await show(tester, [
+        for (final style in AdStyle.values)
+          base.copyWith(style: style, subheadline: 'Um\nDois\nTrês\nQuatro\nCinco'),
+      ]);
+      final found = find.descendant(
+        of: find.text('Um Dois Três Quatro Cinco'),
+        matching: find.byType(RichText),
+      );
+      expect(found, findsNWidgets(AdStyle.values.length));
+      for (final element in found.evaluate()) {
+        final paragraph = element.renderObject! as RenderParagraph;
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(paragraph.text.style!.fontSize, greaterThanOrEqualTo(14));
+      }
+    });
+
+    test('fechar ou reabrir deixa o dia por publicar', () async {
+      await f.ads.init();
+      for (final closed in [true, false]) {
+        await f.ads.markPublished(f.ads.days[2]);
+        await f.ads.setClosed(f.ads.days[2], closed: !closed);
+        await f.ads.markPublished(f.ads.days[2]);
+        await f.ads.setClosed(f.ads.days[2], closed: closed);
+        expect(f.ads.days[2].closed, closed);
+        expect(f.ads.days[2].published, isFalse);
+      }
+    });
+
+    test('fechar um dia aponta as artes que ainda convidam para ele', () async {
+      final ads = AdController(clock: () => DateTime(2026, 12, 21, 10));
+      await ads.init();
+      Future<void> write(int weekday, String highlight) => ads.updateDraft(
+        ads.days[weekday - 1].copyWith(
+          kicker: '',
+          headline: 'Bronze natural',
+          subheadline: '',
+          highlight: highlight,
+        ),
+      );
+      Future<List<int>> mentioning(DateTime day) async => [
+        for (final d in await ads.artsMentioning(day)) d.weekday,
+      ];
+      await write(1, 'Vagas para quarta');
+      await write(2, 'Atendimento amanhã');
+      await write(3, 'Vagas para quarta');
+      await write(7, 'Horários abertos para segunda');
+      final wednesday = DateTime(2026, 12, 23);
+      expect(await mentioning(wednesday), [1, 2]);
+      // "Amanhã", dito na terça, não é quinta.
+      expect(await mentioning(DateTime(2026, 12, 24)), isNot(contains(2)));
+      // Domingo já fica na semana anterior à da segunda-feira.
+      expect(await mentioning(DateTime(2026, 12, 28)), [7]);
+      await ads.markPublished(ads.days[0]);
+      await ads.setClosed(ads.days[1], closed: true);
+      expect(await mentioning(wednesday), isEmpty);
+      // Dias que já passaram não importam mais.
+      expect(await mentioning(DateTime(2026, 12, 21)), isEmpty);
+    });
+
+    testWidgets('fechar pela tela avisa sobre a arte da véspera', (
+      tester,
+    ) async {
+      screen(tester);
+      final now = f.ads.clock();
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      await tester.runAsync(() async {
+        await f.ads.init();
+        final today = f.ads.days[now.weekday - 1];
+        await f.ads.updateDraft(
+          today.copyWith(highlight: 'Atendimento amanhã'),
+        );
+        await f.ads.loadWeek(tomorrow);
+      });
+      late BuildContext page;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                page = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => setDayClosed(
+          page,
+          f.ads.days[tomorrow.weekday - 1],
+          closed: true,
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('pode convidar para este dia'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('rolar a tela não redesenha os cenários', (tester) async {
+      screen(tester);
+      await tester.runAsync(() => f.ads.init());
+      await tester.pumpWidget(const MaterialApp(home: AdsPage()));
+      await settle(tester);
+      final scenes = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is AdScenePainter,
+      );
+      expect(scenes, findsWidgets);
+      for (final element in scenes.evaluate()) {
+        expect(
+          element.findAncestorWidgetOfExactType<RepaintBoundary>()?.child,
+          same(element.widget),
+        );
+      }
+    });
+
+    test('fechar ou trocar a frase não desfaz mudanças mais novas', () async {
+      await f.ads.init();
+      for (final change in [
+        (DayAdDraft d) => f.ads.setClosed(d, closed: true),
+        f.ads.cycleCopy,
+      ]) {
+        final stale = f.ads.days[2];
+        final mood = stale.weather == WeatherMood.hotDay
+            ? WeatherMood.sunny
+            : WeatherMood.hotDay;
+        await f.ads.chooseWeather(stale, mood);
+        await change(stale);
+        expect(f.ads.days[2].weather, mood);
+        expect(f.ads.days[2].weatherChosen, isTrue);
+      }
+    });
+  });
+
+  group('domingo', () {
+    test('a maioria das frases trata o dia como aberto', () {
+      final copies = AdCopyBank.copiesForWeekday(7);
+      final resting = copies.where(
+        (c) => RegExp('descans|segunda', caseSensitive: false).hasMatch(
+          '${c.kicker} ${c.headline} ${c.subheadline} ${c.highlight}',
+        ),
+      );
+      expect(copies.length, 8);
+      expect(resting.length, 2);
+    });
+
+    test('troca a frase antiga que ficou salva e respeita o resto', () async {
+      const old = (
+        kicker: 'DOMINGO • AGENDA DA SEMANA',
+        headline: 'Já garantiu seu bronze para esta semana?',
+        subheadline:
+            'Agenda aberta de segunda a sábado. Escolha seu melhor dia e horário!',
+        highlight: 'Atendimento amanhã',
+      );
+      Future<DayAdDraft> reload({
+        String? highlight,
+        bool published = false,
+      }) async {
+        await f.db.saveWeeklyAd(
+          f.ads.days.last.copyWith(
+            style: AdStyle.solar,
+            weather: WeatherMood.hotDay,
+            weatherChosen: true,
+            kicker: old.kicker,
+            headline: old.headline,
+            subheadline: old.subheadline,
+            highlight: highlight ?? old.highlight,
+            published: published,
+          ),
+        );
+        await f.ads.loadWeek(f.ads.weekStart.value);
+        return f.ads.days.last;
+      }
+
+      await f.ads.init();
+      final suggested = f.ads.days.last;
+      final refreshed = await reload();
+      expect(refreshed.headline, suggested.headline);
+      expect(refreshed.highlight, suggested.highlight);
+      expect(refreshed.copyIndex, suggested.copyIndex);
+      expect(refreshed.style, AdStyle.solar);
+      expect(refreshed.weather, WeatherMood.hotDay);
+      expect(AdCopyBank.hasCustomText(refreshed), isFalse);
+
+      // Já publicada, ou com algo digitado, continua como está.
+      expect((await reload(published: true)).headline, old.headline);
+      final edited = await reload(highlight: 'Só 2 vagas!');
+      expect(edited.headline, old.headline);
+      expect(AdCopyBank.hasCustomText(edited), isTrue);
+    });
+  });
+
+  group('dia fechado', () {
+    test('todos os avisos dizem que não abre e cabem nos campos', () {
+      for (var weekday = 1; weekday <= 7; weekday++) {
+        final name = AdCopyBank.weekdayName(weekday).toLowerCase();
+        final copies = AdCopyBank.closedCopies(weekday);
+        expect(copies.map((c) => c.headline).toSet(), hasLength(copies.length));
+        for (final copy in copies) {
+          // Só a frase principal aparece em todos os estilos e formatos.
+          expect(copy.headline, matches(RegExp('não|fechado')));
+          expect(
+            copy.headline.toLowerCase(),
+            contains('${weekday >= 6 ? 'neste' : 'nesta'} $name'),
+          );
+          expect(copy.kicker.length, lessThanOrEqualTo(40));
+          expect(copy.headline.length, lessThanOrEqualTo(80));
+          expect(copy.subheadline.length, lessThanOrEqualTo(140));
+          expect(copy.highlight.length, lessThanOrEqualTo(50));
+        }
+        expect(AdCopyBank.closedCopyFor(weekday).kicker, isNot('FERIADO'));
+      }
+    });
+
+    test('fica salvo, vai no backup e reabre com a frase de antes', () async {
+      await f.config.save(defaults());
+      await f.ads.init();
+      await f.ads.chooseWeather(f.ads.days[1], WeatherMood.hotDay);
+      final before = f.ads.days[1];
+      await f.ads.setClosed(before, closed: true);
+      await f.ads.cycleCopy(f.ads.days[1]);
+      final closed = f.ads.days[1];
+      expect(closed.headline, isNot(before.headline));
+      expect(AdCopyBank.hasCustomText(closed), isFalse);
+
+      final caption = AdCopyBank.buildCaption(closed, BrandProfile.defaults);
+      expect(caption, contains('📅 Fechado — Terça-feira'));
+      expect(caption, isNot(contains(WeatherMood.hotDay.badgeText)));
+
+      final backup = p.join(f.dir.path, 'fechado.db');
+      await f.db.exportTo(backup);
+      await f.ads.resetCurrentWeek();
+      expect(f.ads.days[1].closed, isFalse);
+      await f.db.importFrom(backup);
+      await f.ads.init();
+      final restored = f.ads.days[1];
+      expect(restored.closed, isTrue);
+      expect(restored.headline, closed.headline);
+      expect(restored.weather, WeatherMood.hotDay);
+      expect(restored.weatherChosen, isTrue);
+      expect(f.ads.days.where((d) => d.closed), hasLength(1));
+
+      await f.ads.setClosed(restored, closed: false);
+      expect(f.ads.days[1].headline, before.headline);
+      expect(f.ads.days[1].closed, isFalse);
+      expect(f.ads.days[1].weatherChosen, isTrue);
+    });
+
+    testWidgets('marca pela tela, com confirmação só para texto digitado', (
+      tester,
+    ) async {
+      screen(tester);
+      await tester.runAsync(() => f.ads.init());
+      await tester.pumpWidget(const MaterialApp(home: AdsPage()));
+      await settle(tester);
+      DayAdDraft today() => f.ads.days.firstWhere(
+        (d) => d.weekday == f.ads.clock().weekday,
+      );
+      final original = today().headline;
+
+      await tester.tap(find.text('Marcar fechado'));
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(today().closed, isTrue);
+      expect(find.textContaining('• FECHADO'), findsWidgets);
+
+      await tester.runAsync(
+        () => f.ads.updateDraft(today().copyWith(headline: 'Volto dia 2!')),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Editar arte'));
+      await settle(tester);
+      await tester.ensureVisible(find.byType(Switch));
+      await settle(tester);
+      await tester.tap(find.byType(Switch));
+      await settle(tester);
+      await tester.tap(find.text('Voltar'));
+      await settle(tester);
+      expect(today().headline, 'Volto dia 2!');
+      expect(today().closed, isTrue);
+      await tester.tap(find.byType(Switch));
+      await settle(tester);
+      await tester.tap(find.text('Trocar'));
+      await settle(tester);
+      expect(today().closed, isFalse);
+      expect(today().headline, original);
       expect(tester.takeException(), isNull);
     });
   });
