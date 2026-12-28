@@ -40,6 +40,11 @@ Future<void> loadFonts() async {
   }
 
   await load('DancingScript', [File('assets/dancing_script.ttf')]);
+  await load('EditorialSerif', [
+    File('assets/fonts/caladea_regular.ttf'),
+    File('assets/fonts/caladea_bold.ttf'),
+    File('assets/fonts/caladea_italic.ttf'),
+  ]);
   final root = Platform.environment['FLUTTER_ROOT'];
   final fonts = Directory('$root/bin/cache/artifacts/material_fonts');
   await load(

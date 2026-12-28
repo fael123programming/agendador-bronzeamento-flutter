@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.11.0+53
+version: 2.12.0+54
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -74,10 +74,18 @@ flutter_launcher_icons:
 flutter:
   assets:
     - assets/logo.jpg
+    - assets/ad_backgrounds/
   fonts:
     - family: DancingScript
       fonts:
         - asset: assets/dancing_script.ttf
+    - family: EditorialSerif
+      fonts:
+        - asset: assets/fonts/caladea_regular.ttf
+        - asset: assets/fonts/caladea_bold.ttf
+          weight: 700
+        - asset: assets/fonts/caladea_italic.ttf
+          style: italic
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.

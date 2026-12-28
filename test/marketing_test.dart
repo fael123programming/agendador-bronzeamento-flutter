@@ -58,7 +58,7 @@ void main() {
     expect(caption, contains('@fabibronze.piracanjuba'));
   });
 
-  test('a semana não repete estilo e duas semanas passam por todos', () {
+  test('a semana não repete estilo e duas semanas passam por todos os diários', () {
     final weeks = [
       for (final day in [21, 28]) AdCopyBank.generateWeek(DateTime(2026, 12, day)),
     ];
@@ -67,7 +67,7 @@ void main() {
     }
     expect(
       {for (final week in weeks) ...week.map((d) => d.style)},
-      AdStyle.values.toSet()..remove(AdStyle.photoDay),
+      AdStyle.values.where((s) => s.isDailyRotation).toSet(),
     );
   });
 
@@ -534,10 +534,13 @@ void main() {
       expect(boundary.debugNeedsPaint, isFalse);
       expect(
         boundary.size,
-        f.ads.days.firstWhere((d) => d.weekday == f.ads.clock().weekday).format ==
-                AdFormat.story
-            ? const Size(360, 640)
-            : const Size(360, 360),
+        switch (f.ads.days
+            .firstWhere((d) => d.weekday == f.ads.clock().weekday)
+            .format) {
+          AdFormat.story => const Size(360, 640),
+          AdFormat.portrait => const Size(360, 450),
+          AdFormat.square => const Size(360, 360),
+        },
       );
 
       await tester.tap(find.text('Editar arte'));
@@ -589,6 +592,381 @@ void main() {
         f.ads.days.every((d) => d.weekKey == f.ads.weekKey),
         isTrue,
       );
+    },
+  );
+
+  test(
+    'catálogo livre, personalizações visuais, antes/depois, galeria interna e backup v6/v7',
+    () async {
+      await f.config.save(defaults(turns: 6));
+      await f.ads.init();
+
+      // Cria artes no catálogo livre para todos os 7 temas comerciais.
+      for (final theme in CatalogTheme.values) {
+        final created = await f.ads.createCatalogAd(theme);
+        expect(created.isCustom, isTrue);
+        expect(created.customId, greaterThan(0));
+        expect(created.customTheme, theme);
+      }
+      expect(f.ads.customAds, hasLength(CatalogTheme.values.length));
+
+      // Personaliza paleta, fonte, posição, preço, 2 fotos (Antes & Depois) e legenda.
+      final target = f.ads.customAds.first;
+      final customized = target.copyWith(
+        format: AdFormat.portrait,
+        palette: AdPalette.roseGold,
+        fontPair: AdFontPair.editorial,
+        textPosition: AdTextPosition.bottom,
+        showWeather: false,
+        showLogo: true,
+        showContacts: true,
+        priceTag: '4 sessões por R\$ 240',
+        photoPath: CuratedPhoto.gallery.first.ref,
+        secondPhotoPath: '/tmp/cliente_local.jpg',
+        photoZoom: 1.4,
+        photoAlignX: -0.25,
+        photoAlignY: 0.3,
+        photoWarmth: 0.35,
+        customCaption: 'Legenda VIP exclusiva #BronzeLuxo',
+      );
+      await f.ads.updateDraft(customized);
+      expect(
+        AdCopyBank.buildCaption(f.ads.customAds.first, f.ads.brand.value),
+        'Legenda VIP exclusiva #BronzeLuxo',
+      );
+
+      // Duplica arte da semana para o catálogo livre.
+      final copy = await f.ads.duplicateToCatalog(f.ads.days.first);
+      expect(copy.isCustom, isTrue);
+      expect(f.ads.customAds, hasLength(CatalogTheme.values.length + 1));
+
+      // Exporta backup v7: preserva fotos da galeria interna (asset:) e limpa fotos locais.
+      final backupV7 = p.join(f.dir.path, 'backup_v7.db');
+      await f.db.exportTo(backupV7);
+      await f.ads.deleteCatalogAd(copy);
+      await f.ads.deleteCatalogAd(f.ads.customAds.first);
+      expect(f.ads.customAds, hasLength(CatalogTheme.values.length - 1));
+
+      await f.db.importFrom(backupV7);
+      await f.ads.init();
+      expect(f.ads.customAds, hasLength(CatalogTheme.values.length + 1));
+      final restored = f.ads.customAds.firstWhere(
+        (a) => a.customId == target.customId,
+      );
+      expect(restored.format, AdFormat.portrait);
+      expect(restored.palette, AdPalette.roseGold);
+      expect(restored.fontPair, AdFontPair.editorial);
+      expect(restored.textPosition, AdTextPosition.bottom);
+      expect(restored.showWeather, isFalse);
+      expect(restored.priceTag, '4 sessões por R\$ 240');
+      expect(restored.photoPath, CuratedPhoto.gallery.first.ref);
+      expect(restored.secondPhotoPath, isNull); // foto local limpa no backup
+      expect(restored.photoZoom, closeTo(1.4, 0.001));
+      expect(restored.customCaption, 'Legenda VIP exclusiva #BronzeLuxo');
+
+      // Importa também backup v6 legado (sem coluna logoPath/extrasJson e sem CustomAdDraft).
+      final v6Path = p.join(f.dir.path, 'legacy_v6.db');
+      final v6 = await openDatabase(
+        v6Path,
+        version: 6,
+        onCreate: (db, _) async {
+          await db.execute(DatabaseHelper.clientTable);
+          await db.execute(DatabaseHelper.packageTable);
+          await db.execute(DatabaseHelper.bronzeTable);
+          await db.execute(DatabaseHelper.configTable);
+          await db.execute(DatabaseHelper.turnPresetTable);
+          await db.execute('''
+            CREATE TABLE BrandProfile (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              brandName TEXT NOT NULL,
+              subtitle TEXT NOT NULL,
+              whatsapp TEXT NOT NULL,
+              instagram TEXT NOT NULL,
+              cta TEXT NOT NULL,
+              extraServices TEXT NOT NULL,
+              showExtraServices INTEGER NOT NULL DEFAULT 0,
+              city TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE WeeklyAdState (
+              weekKey TEXT NOT NULL,
+              weekday INTEGER NOT NULL,
+              style TEXT NOT NULL,
+              format TEXT NOT NULL,
+              weather TEXT NOT NULL,
+              kicker TEXT NOT NULL,
+              headline TEXT NOT NULL,
+              subheadline TEXT NOT NULL,
+              highlight TEXT NOT NULL,
+              copyIndex INTEGER NOT NULL DEFAULT 0,
+              photoPath TEXT NULL,
+              showExtraServices INTEGER NOT NULL DEFAULT 0,
+              published INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (weekKey, weekday)
+            )
+          ''');
+        },
+      );
+      await v6.insert('Config', defaults(turns: 6).toMap());
+      await v6.insert('BrandProfile', {
+        'id': 1,
+        'brandName': 'Estúdio Sol',
+        'subtitle': 'Bronze Natural',
+        'whatsapp': '(64) 98888-7777',
+        'instagram': '@estudiosol',
+        'cta': 'Agende já',
+        'extraServices': 'Bronze',
+        'showExtraServices': 0,
+        'city': 'Piracanjuba - GO',
+      });
+      await v6.close();
+
+      await f.db.importFrom(v6Path);
+      await f.ads.init();
+      expect(f.ads.brand.value.brandName, 'Estúdio Sol');
+      expect(f.ads.customAds, isEmpty);
+    },
+  );
+
+  test('AdExporter suporta salvar direto na galeria no Android', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const channel = MethodChannel('fabi_bronze/social_share');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'shareImage') {
+        final args = call.arguments as Map<Object?, Object?>;
+        if (args['target'] == 'save_gallery') return 'saved';
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    final dummyFile = File(p.join(f.dir.path, 'art_hd.png'))
+      ..writeAsBytesSync([0x89, 0x50, 0x4E, 0x47]);
+
+    final outcome = await AdExporter.share(
+      file: dummyFile,
+      target: SocialTarget.saveGallery,
+      format: AdFormat.portrait,
+      caption: 'Legenda',
+    );
+    expect(outcome, ExportOutcome.savedToGallery);
+  });
+
+  testWidgets(
+    'renderiza todas as paletas, pares de fontes, modo Antes & Depois e catálogo livre na UI',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      await tester.runAsync(() => f.ads.init());
+      final sample = f.ads.days.first;
+
+      for (final palette in AdPalette.values) {
+        for (final font in AdFontPair.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 260,
+                    child: AdCanvas(
+                      draft: sample.copyWith(
+                        style: AdStyle.polaroid,
+                        format: AdFormat.portrait,
+                        palette: palette,
+                        fontPair: font,
+                        priceTag: 'R\$ 90,00',
+                        photoPath: CuratedPhoto.gallery[0].ref,
+                        secondPhotoPath: CuratedPhoto.gallery[1].ref,
+                      ),
+                      brand: BrandProfile.defaults,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        }
+      }
+
+      // Testa fluxo do Catálogo Livre na AdsPage.
+      await tester.pumpWidget(const MaterialApp(home: AdsPage()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Catálogo livre'));
+      await tester.pumpAndSettle();
+      expect(find.text('Seu catálogo livre de artes'), findsOneWidget);
+
+      await tester.tap(find.text('Horários & Vagas'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(f.ads.customAds, hasLength(1));
+      expect(f.ads.customAds.single.style, AdStyle.schedule);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'não apaga foto compartilhada entre semanas, cópias ou logo enquanto houver referência no banco',
+    () async {
+      await f.ads.init();
+      final photosDir = Directory(p.join(f.dir.path, 'ad_photos'))
+        ..createSync(recursive: true);
+      final sharedPhoto = File(p.join(photosDir.path, 'foto_compartilhada.jpg'))
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      final secondPhoto = File(p.join(photosDir.path, 'foto_antes_depois.jpg'))
+        ..writeAsBytesSync([5, 6, 7, 8]);
+      final logoFile = File(p.join(photosDir.path, 'logo_marca.jpg'))
+        ..writeAsBytesSync([9, 10, 11]);
+
+      // Usa as fotos na Semana 1 e duplica a arte para o Catálogo Livre.
+      await f.ads.updateDraft(
+        f.ads.days.first.copyWith(
+          photoPath: sharedPhoto.path,
+          secondPhotoPath: secondPhoto.path,
+        ),
+      );
+      final copy = await f.ads.duplicateToCatalog(f.ads.days.first);
+      expect(copy.photoPath, sharedPhoto.path);
+      expect(copy.secondPhotoPath, secondPhoto.path);
+
+      // Usa também na Semana 2 e navega para a Semana 2 (Semana 1 sai da memória).
+      await f.ads.shiftWeek(1);
+      await f.ads.updateDraft(
+        f.ads.days.first.copyWith(photoPath: sharedPhoto.path),
+      );
+
+      // Apagar a cópia do catálogo e limpar a Semana 2 NÃO pode apagar o arquivo
+      // porque a Semana 1 (no SQLite) ainda referencia sharedPhoto e secondPhoto!
+      await f.ads.deleteCatalogAd(copy);
+      await f.ads.resetCurrentWeek();
+      expect(sharedPhoto.existsSync(), isTrue);
+      expect(secondPhoto.existsSync(), isTrue);
+
+      // Volta para a Semana 1 e remove as referências: agora sim os arquivos órfãos somem.
+      await f.ads.shiftWeek(-1);
+      await f.ads.updateDraft(
+        f.ads.days.first.copyWith(
+          clearPhoto: true,
+          clearSecondPhoto: true,
+        ),
+      );
+      expect(sharedPhoto.existsSync(), isFalse);
+      expect(secondPhoto.existsSync(), isFalse);
+
+      // Logo salvo na marca só é apagado quando substituído/removido sem outra referência.
+      await f.ads.saveBrand(
+        f.ads.brand.value.copyWith(logoPath: logoFile.path),
+      );
+      expect(logoFile.existsSync(), isTrue);
+      await f.ads.saveBrand(
+        f.ads.brand.value.copyWith(clearLogo: true),
+      );
+      expect(logoFile.existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'rejeita extrasJson e CustomAdDraft corrompidos no importFrom sem alterar dados locais',
+    () async {
+      await f.config.save(defaults(turns: 6));
+      await f.ads.init();
+      final goodCustom = await f.ads.createCatalogAd(CatalogTheme.packages);
+
+      final corruptFile = p.join(f.dir.path, 'v7_corrupt.db');
+
+      // 1) Tipo inválido em extrasJson (palette numérico em vez de String).
+      await f.db.exportTo(corruptFile);
+      var raw = await openDatabase(corruptFile);
+      await raw.update('CustomAdDraft', {'extrasJson': '{"palette": 99}'});
+      await raw.close();
+      await expectLater(f.db.importFrom(corruptFile), throwsFormatException);
+
+      // 2) copyIndex negativo dentro de extrasJson.
+      await f.db.exportTo(corruptFile);
+      raw = await openDatabase(corruptFile);
+      await raw.update('CustomAdDraft', {'extrasJson': '{"copyIndex": -2}'});
+      await raw.close();
+      await expectLater(f.db.importFrom(corruptFile), throwsFormatException);
+
+      // 3) Data impossível em CustomAdDraft.createdAt (2024-02-31).
+      await f.db.exportTo(corruptFile);
+      raw = await openDatabase(corruptFile);
+      await raw.update('CustomAdDraft', {'createdAt': '2024-02-31T10:00:00'});
+      await raw.close();
+      await expectLater(f.db.importFrom(corruptFile), throwsFormatException);
+
+      // Dados locais permanecem intactos após todas as tentativas inválidas.
+      await f.ads.init();
+      expect(f.ads.customAds.map((a) => a.customId), [goodCustom.customId]);
+    },
+  );
+
+  test(
+    'dia fechado oculta preços/legenda comercial, releaseWeather restaura padrão e cycleCopy gira catálogo',
+    () async {
+      await f.ads.init();
+      await f.ads.saveBrand(
+        f.ads.brand.value.copyWith(showExtraServices: true),
+      );
+
+      // Dia com preço e legenda personalizada: ao fechar, legenda e aviso não exibem oferta comercial.
+      final monday = f.ads.days.first;
+      await f.ads.updateDraft(
+        monday.copyWith(
+          priceTag: 'R\$ 99,00',
+          customCaption: 'Promoção imperdível hoje!',
+          infoItems: '08:00 • 1 vaga',
+        ),
+      );
+      await f.ads.setClosed(f.ads.days.first, closed: true);
+      final closedMonday = f.ads.days.first;
+      final closedCaption = AdCopyBank.buildCaption(
+        closedMonday,
+        f.ads.brand.value,
+      );
+      expect(closedCaption, isNot(contains('Promoção imperdível')));
+      expect(closedCaption, isNot(contains('R\$ 99,00')));
+      expect(closedCaption, isNot(contains('08:00')));
+
+      // releaseWeather sem previsão em cache devolve ao clima sugerido do template do dia.
+      await f.ads.setClosed(closedMonday, closed: false);
+      final expectedDefaultMood = AdCopyBank.defaultWeatherFor(f.ads.days.first);
+      final differentMood = WeatherMood.values.firstWhere(
+        (m) => m != expectedDefaultMood,
+      );
+      await f.ads.chooseWeather(f.ads.days.first, differentMood);
+      expect(f.ads.days.first.weather, differentMood);
+      expect(f.ads.days.first.weatherChosen, isTrue);
+      await f.ads.releaseWeather(f.ads.days.first);
+      expect(f.ads.days.first.weather, expectedDefaultMood);
+      expect(f.ads.days.first.weatherChosen, isFalse);
+
+      // Catálogo livre: legenda não inclui dia da semana fixo e cycleCopy gira preço padrão, mas preserva preço editado.
+      final promo = await f.ads.createCatalogAd(CatalogTheme.packages);
+      final promoCaption = AdCopyBank.buildCaption(promo, f.ads.brand.value);
+      expect(promoCaption, isNot(contains('— ${AdCopyBank.weekdayName(promo.weekday)}')));
+
+      final firstPrice = promo.priceTag;
+      await f.ads.cycleCopy(promo);
+      final rotated = f.ads.customAds.firstWhere((a) => a.customId == promo.customId);
+      expect(rotated.copyIndex, 1);
+      expect(rotated.priceTag, isNot(equals(firstPrice)));
+
+      await f.ads.updateDraft(rotated.copyWith(priceTag: 'Pacote VIP R\$ 280'));
+      await f.ads.cycleCopy(rotated);
+      final preserved = f.ads.customAds.firstWhere((a) => a.customId == promo.customId);
+      expect(preserved.priceTag, 'Pacote VIP R\$ 280');
     },
   );
 }

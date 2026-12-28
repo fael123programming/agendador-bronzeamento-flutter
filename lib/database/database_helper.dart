@@ -47,7 +47,7 @@ class DatabaseHelper {
 
   static Future<Database> openStore(String path) => openDatabase(
     path,
-    version: 6,
+    version: 7,
     onConfigure: (db) => db.execute(enableForeignKeys),
     onCreate: (db, version) async {
       await db.execute(clientTable);
@@ -58,6 +58,7 @@ class DatabaseHelper {
       await db.execute(turnPresetTable);
       await db.execute(brandProfileTable);
       await db.execute(weeklyAdTable);
+      await db.execute(customAdTable);
       await _seedDefaultPresets(db);
     },
     onUpgrade: (db, old, version) async {
@@ -263,6 +264,19 @@ class DatabaseHelper {
         await db.execute(brandProfileTable);
         await db.execute(weeklyAdTable);
       }
+      if (old < 7) {
+        if (!await _hasColumn(db, 'BrandProfile', 'logoPath')) {
+          await db.execute(
+            'ALTER TABLE BrandProfile ADD COLUMN logoPath TEXT NULL',
+          );
+        }
+        if (!await _hasColumn(db, 'WeeklyAdState', 'extrasJson')) {
+          await db.execute(
+            'ALTER TABLE WeeklyAdState ADD COLUMN extrasJson TEXT NULL',
+          );
+        }
+        await db.execute(customAdTable);
+      }
     },
     onOpen: (db) async {
       await db.execute(_clientIndex);
@@ -401,7 +415,8 @@ class DatabaseHelper {
       cta TEXT NOT NULL,
       extraServices TEXT NOT NULL,
       showExtraServices INTEGER NOT NULL DEFAULT 0 CHECK (showExtraServices IN (0, 1)),
-      city TEXT NOT NULL
+      city TEXT NOT NULL,
+      logoPath TEXT NULL
     );
   ''';
 
@@ -420,7 +435,28 @@ class DatabaseHelper {
       photoPath TEXT NULL,
       showExtraServices INTEGER NOT NULL DEFAULT 0 CHECK (showExtraServices IN (0, 1)),
       published INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
+      extrasJson TEXT NULL,
       PRIMARY KEY (weekKey, weekday)
+    );
+  ''';
+
+  static const customAdTable = '''
+    CREATE TABLE IF NOT EXISTS CustomAdDraft (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category TEXT NOT NULL,
+      title TEXT NOT NULL,
+      style TEXT NOT NULL,
+      format TEXT NOT NULL,
+      weather TEXT NOT NULL,
+      kicker TEXT NOT NULL,
+      headline TEXT NOT NULL,
+      subheadline TEXT NOT NULL,
+      highlight TEXT NOT NULL,
+      photoPath TEXT NULL,
+      showExtraServices INTEGER NOT NULL DEFAULT 0 CHECK (showExtraServices IN (0, 1)),
+      published INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
+      createdAt TEXT NOT NULL,
+      extrasJson TEXT NULL
     );
   ''';
 
@@ -785,6 +821,74 @@ class DatabaseHelper {
     );
   }
 
+  Future<List<DayAdDraft>> selectCustomAds() async {
+    final rows = await (await database).query(
+      'CustomAdDraft',
+      orderBy: 'id DESC',
+    );
+    return rows.map(DayAdDraft.fromCustomMap).toList();
+  }
+
+  Future<DayAdDraft> saveCustomAd(DayAdDraft draft) async {
+    final db = await database;
+    final data = draft.toCustomMap()..remove('id');
+    final existingId = draft.customId;
+    if (existingId == null || existingId <= 0) {
+      final id = await db.insert('CustomAdDraft', data);
+      return draft.copyWith(customId: id);
+    }
+    await db.update(
+      'CustomAdDraft',
+      data,
+      where: 'id = ?',
+      whereArgs: [existingId],
+    );
+    return draft;
+  }
+
+  Future<int> deleteCustomAd(int id) async => (await database).delete(
+    'CustomAdDraft',
+    where: 'id = ?',
+    whereArgs: [id],
+  );
+
+  /// Verifica se um arquivo local de foto/logo ainda é referenciado em
+  /// qualquer semana salva, arte do catálogo ou perfil da marca.
+  Future<bool> isManagedPhotoReferenced(String photoPath) async {
+    final target = photoPath.trim();
+    if (target.isEmpty) return false;
+    final db = await database;
+    final brandRows = await db.query(
+      'BrandProfile',
+      columns: ['logoPath'],
+      where: 'logoPath = ?',
+      whereArgs: [target],
+      limit: 1,
+    );
+    if (brandRows.isNotEmpty) return true;
+
+    final escaped = target.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+    final jsonPattern = '%"secondPhotoPath":"$escaped"%';
+
+    final weeklyRows = await db.query(
+      'WeeklyAdState',
+      columns: ['weekKey'],
+      where: 'photoPath = ? OR extrasJson LIKE ?',
+      whereArgs: [target, jsonPattern],
+      limit: 1,
+    );
+    if (weeklyRows.isNotEmpty) return true;
+
+    final customRows = await db.query(
+      'CustomAdDraft',
+      columns: ['id'],
+      where: 'photoPath = ? OR extrasJson LIKE ?',
+      whereArgs: [target, jsonPattern],
+      limit: 1,
+    );
+    return customRows.isNotEmpty;
+  }
+
   Future<int> deleteClient(Client client) async => (await database).delete(
     'Client',
     where: 'id = ?',
@@ -829,7 +933,7 @@ class DatabaseHelper {
     try {
       final db = await database;
       await db.transaction(
-        (source) => _copyData(source, copy, sourceVersion: 6),
+        (source) => _copyData(source, copy, sourceVersion: 7),
       );
     } finally {
       await copy.close();
@@ -845,7 +949,7 @@ class DatabaseHelper {
     try {
       final check = await source.rawQuery('PRAGMA quick_check(1)');
       final version = await source.getVersion();
-      if (!const {1, 2, 3, 4, 5, 6}.contains(version) ||
+      if (!const {1, 2, 3, 4, 5, 6, 7}.contains(version) ||
           check.length != 1 ||
           check.single.values.single != 'ok') {
         throw const FormatException('Backup inválido');
@@ -877,6 +981,7 @@ class DatabaseHelper {
       if (version >= 5) 'BronzePackage',
       if (version >= 6) 'BrandProfile',
       if (version >= 6) 'WeeklyAdState',
+      if (version >= 7) 'CustomAdDraft',
     ];
     final placeholders = List.filled(tables.length, '?').join(', ');
     final entries = await source.query(
@@ -919,6 +1024,17 @@ class DatabaseHelper {
         }
         if (mapEquals(sourceSchema, legacySchema)) continue;
       }
+      if (version == 6) {
+        final legacySchema = Map<String, (Object?, Object?, Object?)>.of(
+          targetSchema,
+        );
+        if (table == 'BrandProfile') {
+          legacySchema.remove('logoPath');
+        } else if (table == 'WeeklyAdState') {
+          legacySchema.remove('extrasJson');
+        }
+        if (mapEquals(sourceSchema, legacySchema)) continue;
+      }
       throw const FormatException('Estrutura de backup incompatível');
     }
   }
@@ -946,6 +1062,9 @@ class DatabaseHelper {
     final adRows = sourceVersion >= 6
         ? await source.query('WeeklyAdState')
         : const <Map<String, Object?>>[];
+    final customAdRows = sourceVersion >= 7
+        ? await source.query('CustomAdDraft', orderBy: 'id ASC')
+        : const <Map<String, Object?>>[];
     await target.transaction((tx) async {
       if ((await tx.query('ActiveSession', limit: 1)).isNotEmpty) {
         throw StateError('Há macas em uso');
@@ -957,6 +1076,7 @@ class DatabaseHelper {
       await tx.delete('TurnPreset');
       await tx.delete('BrandProfile');
       await tx.delete('WeeklyAdState');
+      await tx.delete('CustomAdDraft');
       await tx.insert('Config', config.toMap());
       if (brandRows.isNotEmpty) {
         final row = brandRows.single;
@@ -970,11 +1090,13 @@ class DatabaseHelper {
           'city',
         ];
         final showExtras = row['showExtraServices'];
+        final logoPath = row['logoPath'];
         if (textKeys.any((k) => row[k] is! String) ||
-            (showExtras != 0 && showExtras != 1)) {
+            (showExtras != 0 && showExtras != 1) ||
+            (logoPath != null && logoPath is! String)) {
           throw const FormatException('Dados da marca inválidos');
         }
-        final brand = BrandProfile.fromMap(row);
+        final brand = BrandProfile.fromMap(row).copyWith(clearLogo: true);
         await tx.insert('BrandProfile', brand.toMap());
       }
       final weekKeyPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
@@ -994,6 +1116,7 @@ class DatabaseHelper {
         final showExtras = row['showExtraServices'];
         final published = row['published'];
         final photoPath = row['photoPath'];
+        final extrasJson = row['extrasJson'];
         const adTextKeys = [
           'style',
           'format',
@@ -1012,15 +1135,62 @@ class DatabaseHelper {
             copyIndex < 0 ||
             (showExtras != 0 && showExtras != 1) ||
             (published != 0 && published != 1) ||
-            (photoPath != null && photoPath is! String)) {
+            (photoPath != null && photoPath is! String) ||
+            (extrasJson != null && extrasJson is! String)) {
           throw const FormatException('Anúncio semanal inválido');
         }
         final draft = DayAdDraft.fromMap(row, date: DateTime(2026));
-        await tx.insert('WeeklyAdState', {
-          ...draft.toMap(),
-          // Fotos locais não existem em outro aparelho.
-          'photoPath': null,
-        });
+        await tx.insert('WeeklyAdState', draft.toMap(stripLocalPhotos: true));
+      }
+      bool isValidIsoTimestamp(Object? raw) {
+        if (raw is! String || raw.trim().isEmpty) return false;
+        final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw);
+        if (match == null) return false;
+        final y = int.parse(match.group(1)!);
+        final m = int.parse(match.group(2)!);
+        final d = int.parse(match.group(3)!);
+        final check = DateTime(y, m, d);
+        if (check.year != y || check.month != m || check.day != d) {
+          return false;
+        }
+        return DateTime.tryParse(raw) != null;
+      }
+
+      final seenCustomIds = <int>{};
+      for (final row in customAdRows) {
+        final id = row['id'];
+        final showExtras = row['showExtraServices'];
+        final published = row['published'];
+        final photoPath = row['photoPath'];
+        final extrasJson = row['extrasJson'];
+        final createdAt = row['createdAt'];
+        const customTextKeys = [
+          'category',
+          'title',
+          'style',
+          'format',
+          'weather',
+          'kicker',
+          'headline',
+          'subheadline',
+          'highlight',
+          'createdAt',
+        ];
+        if ((importing &&
+                (id is! int || id <= 0 || !seenCustomIds.add(id))) ||
+            customTextKeys.any((k) => row[k] is! String) ||
+            !isValidIsoTimestamp(createdAt) ||
+            (showExtras != 0 && showExtras != 1) ||
+            (published != 0 && published != 1) ||
+            (photoPath != null && photoPath is! String) ||
+            (extrasJson != null && extrasJson is! String)) {
+          throw const FormatException('Arte do catálogo inválida');
+        }
+        final draft = DayAdDraft.fromCustomMap(row);
+        await tx.insert(
+          'CustomAdDraft',
+          draft.toCustomMap(stripLocalPhotos: true),
+        );
       }
       if (copyPresets) {
         final seenKeys = <(TurnPresetKind, int)>{};

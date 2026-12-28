@@ -12,7 +12,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
-/// Anúncios: a arte de hoje pronta para postar e os outros dias da semana.
+enum _AdsSection {
+  week('Semana'),
+  catalog('Catálogo livre');
+
+  const _AdsSection(this.label);
+  final String label;
+}
+
+/// Anúncios: a arte de hoje pronta para postar, os dias da semana e o catálogo livre.
 class AdsPage extends StatefulWidget {
   const AdsPage({super.key});
 
@@ -27,8 +35,13 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
   Timer? _midnight;
   late DateTime _today = DateUtils.dateOnly(_ads.clock());
 
+  _AdsSection _section = _AdsSection.week;
+
   /// Dia da semana escolhido na faixa. Nulo mostra o de hoje.
   int? _picked;
+
+  /// Arte escolhida no Catálogo Livre. Nulo mostra a mais recente.
+  int? _pickedCustomId;
 
   @override
   void initState() {
@@ -40,7 +53,6 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Também roda quando se fecha o que estava aberto por cima.
     if (ModalRoute.of(context)?.isCurrent ?? true) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _followToday());
     }
@@ -58,8 +70,6 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _followToday();
   }
 
-  /// Atualiza "Hoje" e a semana quando a data vira. Com o editor ou um diálogo
-  /// por cima, espera a volta: trocar a semana ali mudaria a arte em edição.
   void _followToday() {
     if (!mounted) return;
     _midnight?.cancel();
@@ -103,6 +113,48 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
     if (mounted) message(context, 'Artes da semana restauradas.');
   }
 
+  Future<void> _createCatalogArt(
+    CatalogTheme theme, {
+    bool openEditor = false,
+  }) async {
+    final created = await _ads.createCatalogAd(theme);
+    if (!mounted) return;
+    setState(() {
+      _section = _AdsSection.catalog;
+      _pickedCustomId = created.customId;
+    });
+    if (openEditor && created.customId != null) {
+      await openPage(context, AdEditorPage(customId: created.customId));
+    } else {
+      message(context, 'Nova arte de “${theme.label}” criada!');
+    }
+  }
+
+  Future<void> _duplicateToCatalog(DayAdDraft draft) async {
+    final created = await _ads.duplicateToCatalog(draft);
+    if (!mounted) return;
+    setState(() {
+      _section = _AdsSection.catalog;
+      _pickedCustomId = created.customId;
+    });
+    message(context, 'Cópia salva no seu Catálogo livre!');
+  }
+
+  Future<void> _deleteCatalogArt(DayAdDraft draft) async {
+    final accepted = await confirm(
+      context,
+      'Excluir esta arte extra?',
+      'A arte “${draft.customTitle}” será removida do seu catálogo livre.',
+      'Excluir',
+      destructive: true,
+    );
+    if (!accepted) return;
+    await _ads.deleteCatalogAd(draft);
+    if (!mounted) return;
+    setState(() => _pickedCustomId = _ads.customAds.firstOrNull?.customId);
+    message(context, 'Arte removida do catálogo.');
+  }
+
   Future<void> _copyCaption(DayAdDraft draft) async {
     final caption = AdCopyBank.buildCaption(draft, _ads.brand.value);
     await Clipboard.setData(ClipboardData(text: caption));
@@ -123,7 +175,6 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
       );
       final file = await AdExporter.writeTempPng(png, draft: draft);
       final caption = AdCopyBank.buildCaption(draft, _ads.brand.value);
-      // Copia a legenda automaticamente no Instagram/Facebook para facilitar colar.
       if (target == SocialTarget.instagramStory ||
           target == SocialTarget.facebookStory) {
         try {
@@ -138,6 +189,17 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
         shareOrigin: origin,
       );
       if (outcome == ExportOutcome.dismissed) return;
+      if (target == SocialTarget.saveGallery) {
+        if (mounted) {
+          message(
+            context,
+            outcome == ExportOutcome.savedToGallery
+                ? 'Arte salva na galeria em alta resolução!'
+                : 'Imagem pronta para salvar no aparelho.',
+          );
+        }
+        return;
+      }
       await _ads.markPublished(draft, published: true);
       if (!mounted) return;
       if (outcome == ExportOutcome.launchedDirect) {
@@ -147,7 +209,8 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
               ? 'Arte enviada para o WhatsApp!'
               : 'Abrindo ${target.label} (legenda copiada)!',
         );
-      } else if (target != SocialTarget.system) {
+      } else if (target != SocialTarget.system &&
+          target != SocialTarget.saveGallery) {
         message(
           context,
           '${target.label} não encontrado — aberto o compartilhamento do aparelho.',
@@ -210,10 +273,14 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
   }
 
   Widget _preview(DayAdDraft draft, BrandProfile brand) {
-    final story = draft.format == AdFormat.story;
+    final width = switch (draft.format) {
+      AdFormat.story => 240.0,
+      AdFormat.portrait => 272.0,
+      AdFormat.square => 300.0,
+    };
     return Center(
       child: Container(
-        width: story ? 240 : 300,
+        width: width,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
@@ -225,8 +292,7 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        // A arte capturada tem sempre a mesma medida. Assim o PNG sai com
-        // 1080 px, seja qual for o tamanho mostrado na tela.
+        // A arte capturada tem sempre 360 px de largura lógica (3× = 1080 px).
         child: FittedBox(
           child: RepaintBoundary(
             key: _boundaryKey,
@@ -245,7 +311,11 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
           controlAffinity: ListTileControlAffinity.leading,
-          title: const Text('Legenda'),
+          title: Text(
+            draft.customCaption.trim().isEmpty
+                ? 'Legenda'
+                : 'Legenda personalizada',
+          ),
           subtitle: const Text('Copiada automaticamente ao exportar'),
           trailing: IconButton(
             tooltip: 'Copiar legenda',
@@ -262,7 +332,7 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
         ),
       );
 
-  Widget _day(BuildContext context, DayAdDraft draft, BrandProfile brand) {
+  Widget _dayView(BuildContext context, DayAdDraft draft, BrandProfile brand) {
     final theme = Theme.of(context);
     final date =
         '${AdCopyBank.weekdayName(draft.weekday)}, ${Validator.formatDate(draft.date).substring(0, 5)}';
@@ -323,6 +393,223 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
     );
   }
 
+  static IconData _themeIcon(CatalogTheme theme) => switch (theme) {
+    CatalogTheme.schedule => Icons.schedule_rounded,
+    CatalogTheme.packages => Icons.loyalty_outlined,
+    CatalogTheme.result => Icons.auto_awesome_mosaic_outlined,
+    CatalogTheme.preCare => Icons.spa_outlined,
+    CatalogTheme.postCare => Icons.water_drop_outlined,
+    CatalogTheme.testimonial => Icons.star_outline_rounded,
+    CatalogTheme.editorial => Icons.workspace_premium_outlined,
+  };
+
+  Widget _catalogStarterStrip(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Criar nova arte pronta', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final item in CatalogTheme.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ActionChip(
+                    avatar: Icon(_themeIcon(item), size: 17),
+                    label: Text(item.label),
+                    onPressed: () => _createCatalogArt(item),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _catalogView(
+    BuildContext context,
+    List<DayAdDraft> items,
+    DayAdDraft? active,
+    BrandProfile brand,
+  ) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _catalogStarterStrip(context),
+        const SizedBox(height: 14),
+        if (items.isEmpty || active == null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: scheme.primaryContainer,
+                    child: Icon(
+                      Icons.auto_awesome_outlined,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Seu catálogo livre de artes',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Crie posts extras de horários, promoções, antes e depois, dicas de cuidados ou depoimentos sem alterar as artes da semana.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        _createCatalogArt(CatalogTheme.packages, openEditor: true),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Criar primeira arte extra'),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else ...[
+          SizedBox(
+            height: 112,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, i) {
+                final d = items[i];
+                final selected = d.customId == active.customId;
+                return InkWell(
+                  onTap: () => setState(() => _pickedCustomId = d.customId),
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    width: 68,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? scheme.primary
+                                      : scheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: AspectRatio(
+                                  aspectRatio: 9 / 16,
+                                  child: AdCanvas(
+                                    draft: d,
+                                    brand: brand,
+                                    borderRadius: 8,
+                                  ),
+                                ),
+                              ),
+                              if (d.published)
+                                const Positioned(
+                                  top: -3,
+                                  right: -3,
+                                  child: CircleAvatar(
+                                    radius: 8,
+                                    backgroundColor: Color(0xFF1E9B4B),
+                                    child: Icon(
+                                      Icons.check_rounded,
+                                      size: 11,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          d.customTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: selected
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            active.customTitle,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size(48, 44)),
+                onPressed: () => openPage(
+                  context,
+                  AdEditorPage(customId: active.customId),
+                ),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Editar arte'),
+              ),
+              FilterChip(
+                label: Text(
+                  active.published ? 'Publicado' : 'Marcar publicado',
+                ),
+                selected: active.published,
+                onSelected: (v) => _ads.markPublished(active, published: v),
+              ),
+              IconButton.outlined(
+                tooltip: 'Duplicar arte',
+                onPressed: () => _duplicateToCatalog(active),
+                icon: const Icon(Icons.copy_all_outlined, size: 19),
+              ),
+              IconButton.outlined(
+                tooltip: 'Excluir arte',
+                onPressed: () => _deleteCatalogArt(active),
+                icon: Icon(
+                  Icons.delete_outline,
+                  size: 19,
+                  color: scheme.error,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _preview(active, brand),
+          const SizedBox(height: 18),
+          _caption(context, active, brand),
+        ],
+      ],
+    );
+  }
+
   Widget _exportBar(BuildContext context, DayAdDraft draft) {
     final scheme = Theme.of(context).colorScheme;
     VoidCallback? send(SocialTarget target) =>
@@ -344,7 +631,7 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                   : null,
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 5, 12, 8),
+              padding: const EdgeInsets.fromLTRB(10, 5, 10, 8),
               child: Row(
                 children: [
                   for (final (label, icon, color, target) in const [
@@ -375,12 +662,20 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                         onPressed: send(target),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                   ],
                   IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Salvar na galeria',
+                    onPressed: send(SocialTarget.saveGallery),
+                    icon: const Icon(Icons.download_rounded, size: 20),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton.filledTonal(
+                    visualDensity: VisualDensity.compact,
                     tooltip: 'Compartilhar em outros apps',
                     onPressed: send(SocialTarget.system),
-                    icon: const Icon(Icons.share_outlined),
+                    icon: const Icon(Icons.share_outlined, size: 20),
                   ),
                 ],
               ),
@@ -394,10 +689,16 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Obx(() {
     final days = _ads.days.toList();
+    final customList = _ads.customAds.toList();
     final brand = _ads.brand.value;
     final weekday = _picked ?? _today.weekday;
-    final draft = days.firstWhereOrNull((d) => d.weekday == weekday);
+    final weekDraft = days.firstWhereOrNull((d) => d.weekday == weekday);
+    final catalogDraft =
+        customList.firstWhereOrNull((d) => d.customId == _pickedCustomId) ??
+        customList.firstOrNull;
+    final activeDraft = _section == _AdsSection.week ? weekDraft : catalogDraft;
     final loading = _ads.loadingWeather.value;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Anúncios'),
@@ -415,10 +716,16 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                 value: () => openBrandForm(context),
                 child: const Text('Dados da marca'),
               ),
-              PopupMenuItem(
-                value: _resetWeek,
-                child: const Text('Restaurar sugestões da semana'),
-              ),
+              if (activeDraft != null && !activeDraft.isCustom)
+                PopupMenuItem(
+                  value: () => _duplicateToCatalog(activeDraft),
+                  child: const Text('Salvar cópia no catálogo livre'),
+                ),
+              if (_section == _AdsSection.week)
+                PopupMenuItem(
+                  value: _resetWeek,
+                  child: const Text('Restaurar sugestões da semana'),
+                ),
             ],
           ),
           const SettingsButton(),
@@ -430,51 +737,75 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                 child: LinearProgressIndicator(minHeight: 3),
               ),
       ),
-      body: draft == null
+      body: weekDraft == null && _section == _AdsSection.week
           ? const Center(child: CircularProgressIndicator())
           : AbsorbPointer(
-              // A arte na tela é a que está sendo capturada.
               absorbing: _exporting,
               child: Content(
                 width: 560,
-                // Pinta a arte inteira mesmo fora da vista. Uma ListView não
-                // pintaria, e não haveria o que exportar.
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _weekBar(
-                        context,
-                        _ads.weekStart.value,
-                        draft.date == _today,
+                      SegmentedButton<_AdsSection>(
+                        showSelectedIcon: false,
+                        expandedInsets: EdgeInsets.zero,
+                        segments: [
+                          ButtonSegment(
+                            value: _AdsSection.week,
+                            label: Text(_AdsSection.week.label),
+                          ),
+                          ButtonSegment(
+                            value: _AdsSection.catalog,
+                            label: Text(
+                              customList.isEmpty
+                                  ? _AdsSection.catalog.label
+                                  : '${_AdsSection.catalog.label} (${customList.length})',
+                            ),
+                          ),
+                        ],
+                        selected: {_section},
+                        onSelectionChanged: (s) =>
+                            setState(() => _section = s.single),
                       ),
                       const SizedBox(height: 10),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final d in days)
-                            Expanded(
-                              child: _DayThumb(
-                                key: ValueKey('dia_${d.weekday}'),
-                                draft: d,
-                                brand: brand,
-                                today: d.date == _today,
-                                selected: d.weekday == weekday,
-                                onTap: () =>
-                                    setState(() => _picked = d.weekday),
+                      if (_section == _AdsSection.week && weekDraft != null) ...[
+                        _weekBar(
+                          context,
+                          _ads.weekStart.value,
+                          weekDraft.date == _today,
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final d in days)
+                              Expanded(
+                                child: _DayThumb(
+                                  key: ValueKey('dia_${d.weekday}'),
+                                  draft: d,
+                                  brand: brand,
+                                  today: d.date == _today,
+                                  selected: d.weekday == weekday,
+                                  onTap: () =>
+                                      setState(() => _picked = d.weekday),
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      _day(context, draft, brand),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        _dayView(context, weekDraft, brand),
+                      ] else
+                        _catalogView(context, customList, catalogDraft, brand),
                     ],
                   ),
                 ),
               ),
             ),
-      bottomNavigationBar: draft == null ? null : _exportBar(context, draft),
+      bottomNavigationBar: activeDraft == null
+          ? null
+          : _exportBar(context, activeDraft),
     );
   });
 }

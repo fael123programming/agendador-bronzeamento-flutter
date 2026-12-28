@@ -11,19 +11,24 @@ class AdController extends GetxController {
   AdController({
     DateTime Function()? clock,
     WeatherForecastService? weatherService,
+    Future<Directory> Function()? documentsDirectory,
   }) : clock = clock ?? DateTime.now,
-       _weatherService = weatherService ?? WeatherForecastService() {
+       _weatherService = weatherService ?? WeatherForecastService(),
+       _documentsDirectory =
+           documentsDirectory ?? getApplicationDocumentsDirectory {
     _currentMonday = AdCopyBank.mondayOf(this.clock());
     weekStart = _currentMonday.obs;
   }
 
   final DateTime Function() clock;
   final WeatherForecastService _weatherService;
+  final Future<Directory> Function() _documentsDirectory;
   final _db = DatabaseHelper();
 
   final brand = BrandProfile.defaults.obs;
   late final Rx<DateTime> weekStart;
   final days = <DayAdDraft>[].obs;
+  final customAds = <DayAdDraft>[].obs;
   final loadingWeather = false.obs;
   final weatherStatus = RxnString();
   final Map<String, DailyWeather> _forecastCache = {};
@@ -51,6 +56,23 @@ class AdController extends GetxController {
   Future<void> init() async {
     _applyBrand(await _db.selectBrandProfile());
     await loadWeek(weekStart.value);
+    await loadCustomAds();
+  }
+
+  Future<void> loadCustomAds() async {
+    final list = await _db.selectCustomAds();
+    final todayInfo = _forecastCache[_dateKey(clock())];
+    customAds.assignAll(
+      todayInfo == null
+          ? list
+          : [
+              for (final item in list)
+                item.copyWith(
+                  temperatureC: todayInfo.maxTempC,
+                  weather: item.weatherChosen ? null : todayInfo.mood,
+                ),
+            ],
+    );
   }
 
   Future<void> loadWeek(DateTime anyDateInWeek) async {
@@ -118,7 +140,9 @@ class AdController extends GetxController {
 
   Future<void> shiftWeek(int deltaWeeks) {
     final monday = weekStart.value;
-    return loadWeek(DateTime(monday.year, monday.month, monday.day + 7 * deltaWeeks));
+    return loadWeek(
+      DateTime(monday.year, monday.month, monday.day + 7 * deltaWeeks),
+    );
   }
 
   Future<void> goToCurrentWeek() => loadWeek(clock());
@@ -133,22 +157,108 @@ class AdController extends GetxController {
     }
   }
 
-  Future<void> chooseWeather(DayAdDraft draft, WeatherMood mood) =>
-      updateDraft(draft.copyWith(weather: mood, weatherChosen: true));
+  DayAdDraft? findDraft({int? weekday, int? customId}) {
+    if (customId != null) {
+      return customAds.firstWhereOrNull((d) => d.customId == customId);
+    }
+    if (weekday != null) {
+      return days.firstWhereOrNull((d) => d.weekday == weekday);
+    }
+    return null;
+  }
 
-  /// Devolve o dia à previsão do tempo.
-  Future<void> releaseWeather(DayAdDraft draft) => updateDraft(
-    draft.copyWith(
-      weather: _forecastCache[_dateKey(draft.date)]?.mood,
-      weatherChosen: false,
-    ),
-  );
+  Future<DayAdDraft> createCatalogAd(CatalogTheme theme) async {
+    final count = customAds.where((a) => a.customTheme == theme).length;
+    final now = clock();
+    var draft = AdCopyBank.createCatalogDraft(
+      theme,
+      now: now,
+      brand: brand.value,
+      variant: count,
+    );
+    final forecast = _forecastCache[_dateKey(now)];
+    if (forecast != null) {
+      draft = draft.copyWith(
+        temperatureC: forecast.maxTempC,
+        weather: forecast.mood,
+      );
+    }
+    final saved = await _db.saveCustomAd(draft);
+    customAds.insert(0, saved);
+    return saved;
+  }
+
+  Future<DayAdDraft> duplicateToCatalog(
+    DayAdDraft source, {
+    String? title,
+  }) async {
+    final latest = _latest(source);
+    final copy = latest.copyWith(
+      customId: -1,
+      published: false,
+      customTitle: title ??
+          (latest.isCustom
+              ? '${latest.customTitle} (cópia)'
+              : 'Cópia de ${AdCopyBank.weekdayName(latest.weekday)}'),
+    );
+    final saved = await _db.saveCustomAd(copy);
+    customAds.insert(0, saved);
+    return saved;
+  }
+
+  Future<void> deleteCatalogAd(DayAdDraft draft) async {
+    final id = draft.customId;
+    if (id == null) return;
+    final current = customAds.firstWhereOrNull((d) => d.customId == id) ?? draft;
+    await _db.deleteCustomAd(id);
+    customAds.removeWhere((d) => d.customId == id);
+    await _cleanupPhotoIfUnused(current.photoPath);
+    await _cleanupPhotoIfUnused(current.secondPhotoPath);
+  }
+
+  Future<void> chooseWeather(DayAdDraft draft, WeatherMood mood) =>
+      updateDraft(_latest(draft).copyWith(weather: mood, weatherChosen: true));
+
+  /// Devolve o dia à previsão do tempo (ou ao clima sugerido da frase).
+  Future<void> releaseWeather(DayAdDraft draft) {
+    final current = _latest(draft);
+    final fallbackMood =
+        _forecastCache[_dateKey(current.date)]?.mood ??
+        AdCopyBank.defaultWeatherFor(current);
+    return updateDraft(
+      current.copyWith(
+        weather: fallbackMood,
+        weatherChosen: false,
+      ),
+    );
+  }
 
   Future<void> updateDraft(DayAdDraft updated) async {
+    if (updated.isCustom) {
+      final idx = customAds.indexWhere((d) => d.customId == updated.customId);
+      final prevPhoto = idx >= 0 ? customAds[idx].photoPath : null;
+      final prevSecond = idx >= 0 ? customAds[idx].secondPhotoPath : null;
+      final saved = await _db.saveCustomAd(updated);
+      final freshIdx = customAds.indexWhere((d) => d.customId == saved.customId);
+      if (freshIdx >= 0) {
+        customAds[freshIdx] = saved;
+      } else {
+        customAds.insert(0, saved);
+      }
+      if (prevPhoto != null && prevPhoto != saved.photoPath) {
+        await _cleanupPhotoIfUnused(prevPhoto);
+      }
+      if (prevSecond != null && prevSecond != saved.secondPhotoPath) {
+        await _cleanupPhotoIfUnused(prevSecond);
+      }
+      return;
+    }
+
     final index = days.indexWhere(
       (d) => d.weekKey == updated.weekKey && d.weekday == updated.weekday,
     );
     final previousPhoto = index >= 0 ? days[index].photoPath : null;
+    final previousSecond = index >= 0 ? days[index].secondPhotoPath : null;
     await _db.saveWeeklyAd(updated);
     final freshIndex = days.indexWhere(
       (d) => d.weekKey == updated.weekKey && d.weekday == updated.weekday,
@@ -157,16 +267,26 @@ class AdController extends GetxController {
       days[freshIndex] = updated;
     }
     if (previousPhoto != null && previousPhoto != updated.photoPath) {
-      await _deleteManagedPhoto(previousPhoto);
+      await _cleanupPhotoIfUnused(previousPhoto);
+    }
+    if (previousSecond != null && previousSecond != updated.secondPhotoPath) {
+      await _cleanupPhotoIfUnused(previousSecond);
     }
   }
 
   /// O rascunho como está agora: pode ter mudado com um diálogo aberto.
-  DayAdDraft _latest(DayAdDraft draft) =>
-      days.firstWhereOrNull(
-        (d) => d.weekKey == draft.weekKey && d.weekday == draft.weekday,
-      ) ??
-      draft;
+  DayAdDraft _latest(DayAdDraft draft) {
+    if (draft.isCustom) {
+      return customAds.firstWhereOrNull(
+            (d) => d.customId == draft.customId,
+          ) ??
+          draft;
+    }
+    return days.firstWhereOrNull(
+          (d) => d.weekKey == draft.weekKey && d.weekday == draft.weekday,
+        ) ??
+        draft;
+  }
 
   static DayAdDraft _withCopy(DayAdDraft draft, AdCopyTemplate copy) =>
       draft.copyWith(
@@ -181,11 +301,10 @@ class AdController extends GetxController {
       updateDraft(_withCopy(_latest(draft), copy));
 
   /// Troca a arte do dia entre o anúncio normal e o aviso de que não haverá
-  /// atendimento. `copyIndex` guarda a frase normal, que volta ao reabrir. A
-  /// mensagem passa a ser outra, então o dia volta a ficar por publicar.
+  /// atendimento.
   Future<void> setClosed(DayAdDraft draft, {required bool closed}) async {
     draft = _latest(draft);
-    if (draft.closed == closed) return;
+    if (draft.isCustom || draft.closed == closed) return;
     final options = AdCopyBank.copiesForWeekday(draft.weekday);
     final copy = closed
         ? AdCopyBank.closedCopyFor(draft.weekday)
@@ -197,6 +316,26 @@ class AdController extends GetxController {
 
   Future<void> cycleCopy(DayAdDraft draft) async {
     draft = _latest(draft);
+    if (draft.isCustom) {
+      final options = AdCopyBank.copiesForCatalog(draft.customTheme);
+      final nextIndex = (draft.copyIndex + 1) % options.length;
+      final nextCopy = options[nextIndex];
+      final rotateInfo = AdCopyBank.isDefaultCatalogInfo(
+        draft.customTheme,
+        draft.infoItems,
+      );
+      final rotatePrice = AdCopyBank.isDefaultCatalogPrice(
+        draft.customTheme,
+        draft.priceTag,
+      );
+      return updateDraft(
+        _withCopy(draft, nextCopy).copyWith(
+          copyIndex: nextIndex,
+          infoItems: rotateInfo ? nextCopy.defaultInfoItems : draft.infoItems,
+          priceTag: rotatePrice ? nextCopy.defaultPriceTag : draft.priceTag,
+        ),
+      );
+    }
     if (draft.closed) {
       return updateDraft(_withCopy(draft, AdCopyBank.nextClosedCopy(draft)));
     }
@@ -211,22 +350,28 @@ class AdController extends GetxController {
       updateDraft(_latest(draft).copyWith(published: published));
 
   Future<void> resetCurrentWeek() async {
-    final photosToDelete = days
-        .map((d) => d.photoPath)
-        .whereType<String>()
-        .toList();
+    final photosToDelete = [
+      for (final d in days) ...[d.photoPath, d.secondPhotoPath],
+    ].whereType<String>().toList();
     await _db.deleteWeeklyAds(weekKey);
     await loadWeek(weekStart.value);
     for (final path in photosToDelete) {
-      await _deleteManagedPhoto(path);
+      await _cleanupPhotoIfUnused(path);
     }
   }
 
   Future<void> saveBrand(BrandProfile updated) async {
+    final previousLogo = brand.value.logoPath;
     await _db.saveBrandProfile(updated);
     _applyBrand(updated);
+    if (previousLogo != null && previousLogo != updated.logoPath) {
+      await _cleanupPhotoIfUnused(previousLogo);
+    }
     if (days.isNotEmpty) {
       await loadWeek(weekStart.value);
+    }
+    if (customAds.isNotEmpty) {
+      await loadCustomAds();
     }
   }
 
@@ -267,11 +412,16 @@ class AdController extends GetxController {
           );
           await _db.saveWeeklyAd(updated);
           final idx = days.indexWhere(
-            (item) => item.weekKey == updated.weekKey && item.weekday == updated.weekday,
+            (item) =>
+                item.weekKey == updated.weekKey &&
+                item.weekday == updated.weekday,
           );
           if (idx >= 0) days[idx] = updated;
           target.weatherChosen ? kept++ : applied++;
         }
+      }
+      if (customAds.isNotEmpty) {
+        await loadCustomAds();
       }
       final keptLabel = switch (kept) {
         0 => '',
@@ -291,9 +441,25 @@ class AdController extends GetxController {
     }
   }
 
-  Future<void> _deleteManagedPhoto(String photoPath) async {
+  Future<void> _cleanupPhotoIfUnused(String? photoPath) async {
+    if (photoPath == null || CuratedPhoto.isAssetRef(photoPath)) return;
+    final stillInMemory = [
+      ...days,
+      ...customAds,
+    ].any((d) => d.photoPath == photoPath || d.secondPhotoPath == photoPath);
+    if (stillInMemory || brand.value.logoPath == photoPath) return;
     try {
-      final docs = await getApplicationDocumentsDirectory();
+      if (await _db.isManagedPhotoReferenced(photoPath)) return;
+    } catch (_) {
+      return;
+    }
+    await _deleteManagedPhoto(photoPath);
+  }
+
+  Future<void> _deleteManagedPhoto(String photoPath) async {
+    if (CuratedPhoto.isAssetRef(photoPath)) return;
+    try {
+      final docs = await _documentsDirectory();
       final photosDir = Directory(p.join(docs.path, 'ad_photos'));
       final canonicalDir = p.normalize(photosDir.absolute.path);
       final canonicalFile = p.normalize(File(photoPath).absolute.path);

@@ -96,10 +96,12 @@ class Fixture {
       Get.put(TimerController(alerts, history, clock: () => time));
 
   Future<void> init() async {
-    Get.put(HomeController());
-    ads = Get.put(AdController(clock: () => time));
     dir = await Directory.systemTemp.createTemp('bronze_tests');
     await databaseFactory.setDatabasesPath(dir.path);
+    Get.put(HomeController());
+    ads = Get.put(
+      AdController(clock: () => time, documentsDirectory: () async => dir),
+    );
     timers = register();
   }
 

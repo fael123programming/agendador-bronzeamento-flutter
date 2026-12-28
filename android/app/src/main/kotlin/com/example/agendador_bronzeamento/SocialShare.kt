@@ -3,8 +3,12 @@ package com.example.agendador_bronzeamento
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -72,6 +76,55 @@ object SocialShare {
         return tryStart(activity, intent)
     }
 
+    private fun saveToMediaStore(activity: Activity, file: File): String {
+        return try {
+            val resolver = activity.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/Fabi Bronze",
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val uri = resolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values,
+            ) ?: return "fallback"
+            try {
+                val stream = resolver.openOutputStream(uri)
+                if (stream == null) {
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (_: Exception) {
+                    }
+                    return "fallback"
+                }
+                stream.use { out ->
+                    file.inputStream().use { input -> input.copyTo(out) }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val done = ContentValues().apply {
+                        put(MediaStore.Images.Media.IS_PENDING, 0)
+                    }
+                    resolver.update(uri, done, null, null)
+                }
+                "saved"
+            } catch (_: Exception) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {
+                }
+                "fallback"
+            }
+        } catch (_: Exception) {
+            "fallback"
+        }
+    }
+
     fun shareImage(
         activity: Activity,
         path: String,
@@ -80,6 +133,9 @@ object SocialShare {
         format: String?,
     ): String {
         val file = resolveSafeFile(activity, path)
+        if (target == "save_gallery") {
+            return saveToMediaStore(activity, file)
+        }
         val uri = FileProvider.getUriForFile(
             activity,
             "${activity.packageName}.update_provider",
@@ -88,7 +144,7 @@ object SocialShare {
 
         return when (target) {
             "instagram_story" -> {
-                if (format != "square") {
+                if (format == "story") {
                     val storyIntent = Intent("com.instagram.share.ADD_TO_STORY").apply {
                         setPackage(INSTAGRAM_PKG)
                         setDataAndType(uri, "image/png")
@@ -142,9 +198,6 @@ object SocialShare {
             }
 
             "facebook_story" -> {
-                // O intent com.facebook.stories.ADD_TO_STORY exige um Meta App ID
-                // numérico registrado; ACTION_SEND abre diretamente o seletor
-                // nativo do Facebook (Story / Feed / Reels) sem SDK externo.
                 if (sendToPackage(activity, FACEBOOK_PKG, uri, caption)) {
                     "launched"
                 } else {

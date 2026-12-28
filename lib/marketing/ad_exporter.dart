@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:agendador_bronzeamento/marketing/ad_models.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +14,7 @@ enum SocialTarget {
   instagramStory('instagram_story', 'Instagram Stories'),
   whatsapp('whatsapp', 'WhatsApp'),
   facebookStory('facebook_story', 'Facebook'),
+  saveGallery('save_gallery', 'Galeria'),
   system('system', 'Outros apps');
 
   const SocialTarget(this.channelValue, this.label);
@@ -20,7 +22,12 @@ enum SocialTarget {
   final String label;
 }
 
-enum ExportOutcome { launchedDirect, sharedViaSystem, dismissed }
+enum ExportOutcome {
+  launchedDirect,
+  savedToGallery,
+  sharedViaSystem,
+  dismissed,
+}
 
 class AdExporter {
   static const _channel = MethodChannel('fabi_bronze/social_share');
@@ -34,8 +41,6 @@ class AdExporter {
     if (renderObject is! RenderRepaintBoundary) {
       throw StateError('Prévia da arte ainda não está pronta.');
     }
-    // Espera o próximo quadro, com a arte já pintada. Não dá para perguntar se
-    // ela precisa ser pintada: `debugNeedsPaint` lança erro fora da depuração.
     await WidgetsBinding.instance.endOfFrame.timeout(
       const Duration(milliseconds: 300),
       onTimeout: () {},
@@ -68,7 +73,6 @@ class AdExporter {
     if (!await adsDir.exists()) {
       await adsDir.create(recursive: true);
     }
-    // Remove PNGs mais antigos (mantendo o cache enxuto).
     try {
       final existing = adsDir
           .listSync()
@@ -84,8 +88,10 @@ class AdExporter {
     } catch (_) {}
 
     final stamp = DateTime.now().millisecondsSinceEpoch;
-    final name =
-        'fabi_bronze_${draft.weekKey}_d${draft.weekday}_${draft.format.dbValue}_$stamp.png';
+    final tag = draft.isCustom
+        ? 'extra_${draft.customId}'
+        : '${draft.weekKey}_d${draft.weekday}';
+    final name = 'fabi_bronze_${tag}_${draft.format.dbValue}_$stamp.png';
     final file = File(p.join(adsDir.path, name));
     await file.writeAsBytes(pngBytes, flush: true);
     return file;
@@ -98,7 +104,37 @@ class AdExporter {
     required String caption,
     Rect? shareOrigin,
   }) async {
-    if (target != SocialTarget.system &&
+    if (target == SocialTarget.saveGallery) {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final status = await _channel.invokeMethod<String>('shareImage', {
+            'path': file.path,
+            'target': target.channelValue,
+            'caption': caption,
+            'format': format.dbValue,
+          });
+          if (status == 'saved') {
+            return ExportOutcome.savedToGallery;
+          }
+        } on MissingPluginException {
+          // Segue para fallback multiplataforma abaixo.
+        } on PlatformException {
+          // Segue para fallback multiplataforma abaixo.
+        }
+      } else if (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux) {
+        final outputPath = await FilePicker.platform.saveFile(
+          dialogTitle: 'Salvar arte em alta resolução',
+          fileName: p.basename(file.path),
+          type: FileType.image,
+          allowedExtensions: const ['png'],
+        );
+        if (outputPath == null) return ExportOutcome.dismissed;
+        await file.copy(outputPath);
+        return ExportOutcome.savedToGallery;
+      }
+    } else if (target != SocialTarget.system &&
         defaultTargetPlatform == TargetPlatform.android) {
       try {
         final result = await _channel.invokeMethod<String>('shareImage', {
@@ -119,7 +155,7 @@ class AdExporter {
 
     final result = await Share.shareXFiles(
       [XFile(file.path, mimeType: 'image/png')],
-      text: caption,
+      text: target == SocialTarget.saveGallery ? null : caption,
       sharePositionOrigin: shareOrigin,
     );
     if (result.status == ShareResultStatus.dismissed) {
