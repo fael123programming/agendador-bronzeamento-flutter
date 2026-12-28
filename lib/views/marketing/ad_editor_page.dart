@@ -109,10 +109,13 @@ Future<void> exportAdFromBoundary(
   final png = await AdExporter.capturePng(boundaryKey, format: draft.format);
   final file = await AdExporter.writeTempPng(png, draft: draft);
   final caption = AdCopyBank.buildCaption(draft, ads.brand.value);
+  var captionCopied = false;
   if (target == SocialTarget.instagramStory ||
-      target == SocialTarget.facebookStory) {
+      target == SocialTarget.facebookStory ||
+      target == SocialTarget.tiktok) {
     try {
       await Clipboard.setData(ClipboardData(text: caption));
+      captionCopied = true;
     } catch (_) {}
   }
   final outcome = await AdExporter.share(
@@ -141,12 +144,16 @@ Future<void> exportAdFromBoundary(
       context,
       target == SocialTarget.whatsapp
           ? 'Arte enviada para o WhatsApp!'
-          : 'Abrindo ${target.label} (legenda copiada)!',
+          : captionCopied
+          ? 'Abrindo ${target.label} (legenda copiada)!'
+          : 'Abrindo ${target.label}!',
     );
   } else if (target != SocialTarget.system) {
     message(
       context,
-      '${target.label} não encontrado — aberto o compartilhamento do aparelho.',
+      defaultTargetPlatform == TargetPlatform.android
+          ? '${target.label} não encontrado — aberto o compartilhamento do aparelho.'
+          : 'Aberto o compartilhamento do aparelho para ${target.label}.',
     );
   }
 }
@@ -1094,6 +1101,10 @@ class _AdEditorPageState extends State<AdEditorPage> {
                 child: Text('Enviar para Facebook'),
               ),
               PopupMenuItem(
+                value: SocialTarget.tiktok,
+                child: Text('Enviar para TikTok'),
+              ),
+              PopupMenuItem(
                 value: SocialTarget.system,
                 child: Text('Compartilhar em outros apps'),
               ),
@@ -1638,7 +1649,7 @@ class _CaptionFormState extends State<_CaptionForm> {
     onAction: () => closePage(context, _normalizedResult),
     children: [
       const Text(
-        'Esta legenda é copiada automaticamente ao compartilhar no Instagram, WhatsApp ou Facebook.',
+        'Esta legenda é copiada automaticamente ao compartilhar no Instagram, WhatsApp, Facebook ou TikTok.',
       ),
       TextFormField(
         controller: ctrl,

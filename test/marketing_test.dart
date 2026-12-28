@@ -157,7 +157,7 @@ void main() {
     },
   );
 
-  test('AdExporter invoca canal nativo Android para Instagram/WhatsApp/Facebook', () async {
+  test('AdExporter invoca canal nativo Android para Instagram/WhatsApp/Facebook/TikTok', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     const channel = MethodChannel('fabi_bronze/social_share');
     final messenger =
@@ -182,6 +182,7 @@ void main() {
       SocialTarget.instagramStory,
       SocialTarget.whatsapp,
       SocialTarget.facebookStory,
+      SocialTarget.tiktok,
     ]) {
       final outcome = await AdExporter.share(
         file: dummyFile,
@@ -195,6 +196,7 @@ void main() {
       'instagram_story',
       'whatsapp',
       'facebook_story',
+      'tiktok',
     ]);
   });
 
@@ -264,6 +266,9 @@ void main() {
       expect(find.text('Instagram'), findsOneWidget);
       expect(find.text('WhatsApp'), findsOneWidget);
       expect(find.text('Facebook'), findsOneWidget);
+      expect(find.text('TikTok'), findsOneWidget);
+      expect(find.text('Salvar na galeria'), findsOneWidget);
+      expect(find.text('Outros apps'), findsOneWidget);
 
       // Troca formato para Feed (1:1) e estilo para Luxo Black & Gold.
       await tester.tap(find.text('Editar arte'));
@@ -1205,6 +1210,123 @@ void main() {
       );
       expect((png.getUint32(16), png.getUint32(20)), (1080, 1920));
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'compartilhamento direto no TikTok copia legenda, respeita falha de clipboard e preserva Outros apps',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      const share = MethodChannel('fabi_bronze/social_share');
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <Map<Object?, Object?>>[];
+      String? copiedText;
+      var failClipboard = false;
+
+      messenger
+        ..setMockMethodCallHandler(paths, (_) async => f.dir.path)
+        ..setMockMethodCallHandler(share, (call) async {
+          calls.add(call.arguments as Map<Object?, Object?>);
+          return 'launched';
+        })
+        ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            if (failClipboard) {
+              throw PlatformException(code: 'clipboard_blocked');
+            }
+            copiedText = (call.arguments as Map)['text'] as String?;
+            return null;
+          }
+          return null;
+        });
+      addTearDown(() {
+        messenger
+          ..setMockMethodCallHandler(paths, null)
+          ..setMockMethodCallHandler(share, null)
+          ..setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      await tester.runAsync(() => f.ads.init());
+      await tester.pumpWidget(const MaterialApp(home: AdsPage()));
+      await tester.pumpAndSettle();
+
+      // Garante que SocialTarget.system nunca passa pelo canal de envio direto.
+      final dummyFile = File(p.join(f.dir.path, 'system_art.png'))
+        ..writeAsBytesSync([0x89, 0x50, 0x4E, 0x47]);
+      const sharePlus = MethodChannel('dev.fluttercommunity.plus/share');
+      String? sharePlusMethod;
+      messenger.setMockMethodCallHandler(sharePlus, (call) async {
+        sharePlusMethod = call.method;
+        return 'dev.fluttercommunity.plus/share/unavailable';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(sharePlus, null));
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await AdExporter.share(
+          file: dummyFile,
+          target: SocialTarget.system,
+          format: AdFormat.story,
+          caption: 'Legenda geral',
+        );
+        expect(calls, isEmpty);
+        expect(sharePlusMethod, 'shareFiles');
+
+        // 1) Toca em TikTok na AdsPage: envia PNG 1080x1920, copia legenda e marca publicado.
+        await tester.tap(find.text('TikTok'));
+        for (var i = 0; i < 60 && f.ads.publishedCount == 0; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+        await tester.pump();
+        expect(calls.single['target'], 'tiktok');
+        final png = ByteData.sublistView(
+          File(calls.single['path'] as String).readAsBytesSync(),
+        );
+        expect((png.getUint32(16), png.getUint32(20)), (1080, 1920));
+        expect(copiedText, isNotNull);
+        expect(copiedText, isNotEmpty);
+        expect(f.ads.publishedCount, 1);
+        expect(find.text('Abrindo TikTok (legenda copiada)!'), findsOneWidget);
+
+        // 2) No editor, falha no clipboard não mente que a legenda foi copiada.
+        failClipboard = true;
+        await tester.tap(find.text('Editar arte'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Publicar arte'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Enviar para TikTok'));
+        for (var i = 0; i < 60 && calls.length < 2; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+        // Aguarda a troca animada da snackbar anterior (hideCurrentSnackBar).
+        for (var i = 0;
+            i < 20 && find.text('Abrindo TikTok!').evaluate().isEmpty;
+            i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(calls.last['target'], 'tiktok');
+        expect(find.text('Abrindo TikTok!'), findsOneWidget);
+        expect(
+          find.text('Abrindo TikTok (legenda copiada)!'),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     },
   );
 }

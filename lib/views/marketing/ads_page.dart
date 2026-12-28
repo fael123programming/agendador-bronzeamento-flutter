@@ -593,43 +593,98 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                   : null,
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 5, 10, 8),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final (label, icon, color, target) in const [
-                    (
-                      'Instagram',
-                      Icons.camera_alt_outlined,
-                      Color(0xFFC13584),
-                      SocialTarget.instagramStory,
-                    ),
-                    (
-                      'WhatsApp',
-                      Icons.chat_rounded,
-                      Color(0xFF1E9B4B),
-                      SocialTarget.whatsapp,
-                    ),
-                    (
-                      'Facebook',
-                      Icons.facebook_rounded,
-                      Color(0xFF1877F2),
-                      SocialTarget.facebookStory,
-                    ),
-                  ]) ...[
-                    Expanded(
-                      child: _ExportButton(
-                        label: label,
-                        icon: icon,
-                        color: color,
-                        onPressed: send(target),
+                  Row(
+                    children: [
+                      for (final (i, item) in const [
+                        (
+                          'Instagram',
+                          Icons.camera_alt_outlined,
+                          Color(0xFFC13584),
+                          SocialTarget.instagramStory,
+                        ),
+                        (
+                          'WhatsApp',
+                          Icons.chat_rounded,
+                          Color(0xFF1E9B4B),
+                          SocialTarget.whatsapp,
+                        ),
+                        (
+                          'Facebook',
+                          Icons.facebook_rounded,
+                          Color(0xFF1877F2),
+                          SocialTarget.facebookStory,
+                        ),
+                        (
+                          'TikTok',
+                          Icons.tiktok_rounded,
+                          Color(0xFF111111),
+                          SocialTarget.tiktok,
+                        ),
+                      ].indexed) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        Expanded(
+                          child: _ExportButton(
+                            label: item.$1,
+                            icon: item.$2,
+                            color: item.$3,
+                            onPressed: send(item.$4),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: send(SocialTarget.saveGallery),
+                          icon: const Icon(Icons.download_rounded, size: 18),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('Salvar na galeria'),
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  IconButton.filledTonal(
-                    tooltip: 'Salvar na galeria',
-                    onPressed: send(SocialTarget.saveGallery),
-                    icon: const Icon(Icons.download_rounded, size: 21),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Tooltip(
+                          message: 'Compartilhar em outros apps',
+                          child: FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: send(SocialTarget.system),
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Outros apps'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -670,12 +725,6 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                 value: () => openBrandForm(context),
                 child: const Text('Dados da marca'),
               ),
-              if (activeDraft != null)
-                PopupMenuItem(
-                  value: () => _export(activeDraft, SocialTarget.system),
-                  enabled: !_exporting,
-                  child: const Text('Compartilhar em outros apps'),
-                ),
               if (activeDraft != null && !activeDraft.isCustom)
                 PopupMenuItem(
                   value: () => _duplicateToCatalog(activeDraft),
@@ -966,30 +1015,36 @@ class _ExportButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => FilledButton(
-    style: FilledButton.styleFrom(
-      backgroundColor: color,
-      foregroundColor: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-      minimumSize: const Size(0, 44),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    ),
-    onPressed: onPressed,
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(icon, size: 15),
-        const SizedBox(width: 4),
-        Flexible(
-          child: FittedBox(
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final needsBorder = isDark && color.computeLuminance() < 0.05;
+    return FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        minimumSize: const Size(0, 48),
+        side: needsBorder
+            ? BorderSide(color: Colors.white.withValues(alpha: 0.24))
+            : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      onPressed: onPressed,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18),
+          const SizedBox(height: 2),
+          FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              maxLines: 1,
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

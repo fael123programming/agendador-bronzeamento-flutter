@@ -14,6 +14,7 @@ enum SocialTarget {
   instagramStory('instagram_story', 'Instagram Stories'),
   whatsapp('whatsapp', 'WhatsApp'),
   facebookStory('facebook_story', 'Facebook'),
+  tiktok('tiktok', 'TikTok'),
   saveGallery('save_gallery', 'Galeria'),
   system('system', 'Outros apps');
 

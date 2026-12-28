@@ -17,6 +17,9 @@ object SocialShare {
     private const val WHATSAPP_PKG = "com.whatsapp"
     private const val WHATSAPP_BUSINESS_PKG = "com.whatsapp.w4b"
     private const val FACEBOOK_PKG = "com.facebook.katana"
+    private const val TIKTOK_PKG = "com.zhiliaoapp.musically"
+    private const val TIKTOK_TRILL_PKG = "com.ss.android.ugc.trill"
+    private const val TIKTOK_LITE_PKG = "com.zhiliaoapp.musically.go"
 
     private fun adsDir(activity: Activity): File =
         File(activity.cacheDir, "ads").apply { mkdirs() }
@@ -72,8 +75,14 @@ object SocialShare {
     ): Boolean {
         val intent = buildSendIntent(pkg, uri, caption)
         if (!canHandle(activity, intent)) return false
-        grantUri(activity, pkg, uri)
-        return tryStart(activity, intent)
+        return try {
+            grantUri(activity, pkg, uri)
+            tryStart(activity, intent)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
     }
 
     private fun saveToMediaStore(activity: Activity, file: File): String {
@@ -199,6 +208,19 @@ object SocialShare {
 
             "facebook_story" -> {
                 if (sendToPackage(activity, FACEBOOK_PKG, uri, caption)) {
+                    "launched"
+                } else {
+                    "not_installed"
+                }
+            }
+
+            "tiktok" -> {
+                val packages = listOf(
+                    TIKTOK_PKG,
+                    TIKTOK_TRILL_PKG,
+                    TIKTOK_LITE_PKG,
+                )
+                if (packages.any { sendToPackage(activity, it, uri, caption) }) {
                     "launched"
                 } else {
                     "not_installed"
