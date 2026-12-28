@@ -456,11 +456,18 @@ class AdController extends GetxController {
     await _deleteManagedPhoto(photoPath);
   }
 
+  /// Diretório gerenciado onde ficam salvas fotos locais e logotipo da marca.
+  Future<Directory> photosDirectory() async {
+    final docs = await _documentsDirectory();
+    final dir = Directory(p.join(docs.path, 'ad_photos'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
   Future<void> _deleteManagedPhoto(String photoPath) async {
     if (CuratedPhoto.isAssetRef(photoPath)) return;
     try {
-      final docs = await _documentsDirectory();
-      final photosDir = Directory(p.join(docs.path, 'ad_photos'));
+      final photosDir = await photosDirectory();
       final canonicalDir = p.normalize(photosDir.absolute.path);
       final canonicalFile = p.normalize(File(photoPath).absolute.path);
       if (!p.isWithin(canonicalDir, canonicalFile)) return;

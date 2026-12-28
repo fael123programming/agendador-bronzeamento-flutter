@@ -1176,6 +1176,8 @@ void main() {
         const MaterialApp(home: AdEditorPage(initialWeekday: 3)),
       );
       await settle(tester);
+      await tester.tap(find.text('Estilo'));
+      await settle(tester);
       await tester.tap(find.text('Clima'));
       await settle(tester);
       final chip = find.widgetWithText(

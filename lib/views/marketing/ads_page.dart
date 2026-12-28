@@ -113,20 +113,27 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
     if (mounted) message(context, 'Artes da semana restauradas.');
   }
 
-  Future<void> _createCatalogArt(
-    CatalogTheme theme, {
-    bool openEditor = false,
-  }) async {
-    final created = await _ads.createCatalogAd(theme);
+  Future<void> _openEditorFor(DayAdDraft draft) => openPage(
+    context,
+    draft.isCustom
+        ? AdEditorPage(customId: draft.customId)
+        : AdEditorPage(initialWeekday: draft.weekday),
+  );
+
+  Future<void> _openNewCatalogPicker() async {
+    final chosen = await openPage<CatalogTheme>(
+      context,
+      const _NewCatalogArtPage(),
+    );
+    if (chosen == null || !mounted) return;
+    final created = await _ads.createCatalogAd(chosen);
     if (!mounted) return;
     setState(() {
       _section = _AdsSection.catalog;
       _pickedCustomId = created.customId;
     });
-    if (openEditor && created.customId != null) {
+    if (created.customId != null) {
       await openPage(context, AdEditorPage(customId: created.customId));
-    } else {
-      message(context, 'Nova arte de “${theme.label}” criada!');
     }
   }
 
@@ -165,57 +172,12 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final box = context.findRenderObject() as RenderBox?;
-      final origin = box == null
-          ? null
-          : box.localToGlobal(Offset.zero) & box.size;
-      final png = await AdExporter.capturePng(
-        _boundaryKey,
-        format: draft.format,
-      );
-      final file = await AdExporter.writeTempPng(png, draft: draft);
-      final caption = AdCopyBank.buildCaption(draft, _ads.brand.value);
-      if (target == SocialTarget.instagramStory ||
-          target == SocialTarget.facebookStory) {
-        try {
-          await Clipboard.setData(ClipboardData(text: caption));
-        } catch (_) {}
-      }
-      final outcome = await AdExporter.share(
-        file: file,
+      await exportAdFromBoundary(
+        context,
+        boundaryKey: _boundaryKey,
+        draft: draft,
         target: target,
-        format: draft.format,
-        caption: caption,
-        shareOrigin: origin,
       );
-      if (outcome == ExportOutcome.dismissed) return;
-      if (target == SocialTarget.saveGallery) {
-        if (mounted) {
-          message(
-            context,
-            outcome == ExportOutcome.savedToGallery
-                ? 'Arte salva na galeria em alta resolução!'
-                : 'Imagem pronta para salvar no aparelho.',
-          );
-        }
-        return;
-      }
-      await _ads.markPublished(draft, published: true);
-      if (!mounted) return;
-      if (outcome == ExportOutcome.launchedDirect) {
-        message(
-          context,
-          target == SocialTarget.whatsapp
-              ? 'Arte enviada para o WhatsApp!'
-              : 'Abrindo ${target.label} (legenda copiada)!',
-        );
-      } else if (target != SocialTarget.system &&
-          target != SocialTarget.saveGallery) {
-        message(
-          context,
-          '${target.label} não encontrado — aberto o compartilhamento do aparelho.',
-        );
-      }
     } catch (_) {
       if (mounted) {
         message(context, 'Não foi possível exportar a arte. Tente novamente.');
@@ -279,26 +241,33 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
       AdFormat.square => 300.0,
     };
     return Center(
-      child: Container(
-        width: width,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.16),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
+      child: Semantics(
+        button: true,
+        label: 'Toque na arte para editar',
+        child: GestureDetector(
+          onTap: () => _openEditorFor(draft),
+          child: Container(
+            width: width,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.16),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-          ],
-        ),
-        // A arte capturada tem sempre 360 px de largura lógica (3× = 1080 px).
-        child: FittedBox(
-          child: RepaintBoundary(
-            key: _boundaryKey,
-            child: SizedBox(
-              width: 360,
-              child: AdCanvas(draft: draft, brand: brand),
+            // A arte capturada tem sempre 360 px de largura lógica (3× = 1080 px).
+            child: FittedBox(
+              child: RepaintBoundary(
+                key: _boundaryKey,
+                child: SizedBox(
+                  width: 360,
+                  child: AdCanvas(draft: draft, brand: brand),
+                ),
+              ),
             ),
           ),
         ),
@@ -317,10 +286,22 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                 : 'Legenda personalizada',
           ),
           subtitle: const Text('Copiada automaticamente ao exportar'),
-          trailing: IconButton(
-            tooltip: 'Copiar legenda',
-            onPressed: () => _copyCaption(draft),
-            icon: const Icon(Icons.copy_rounded),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Editar legenda',
+                onPressed: () => openCaptionForm(context, draft),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Copiar legenda',
+                onPressed: () => _copyCaption(draft),
+                icon: const Icon(Icons.copy_rounded),
+              ),
+            ],
           ),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           children: [
@@ -353,17 +334,19 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
         Wrap(
           alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
+          spacing: 8,
           runSpacing: 8,
           children: [
             FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(minimumSize: const Size(48, 44)),
-              onPressed: () => openPage(
-                context,
-                AdEditorPage(initialWeekday: draft.weekday),
-              ),
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 42)),
+              onPressed: () => _openEditorFor(draft),
               icon: const Icon(Icons.edit_outlined, size: 18),
               label: const Text('Editar arte'),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.auto_awesome_outlined, size: 17),
+              label: const Text('Nova frase'),
+              onPressed: () => cycleAdPhrase(context, draft),
             ),
             FilterChip(
               tooltip: draft.published
@@ -393,43 +376,6 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
     );
   }
 
-  static IconData _themeIcon(CatalogTheme theme) => switch (theme) {
-    CatalogTheme.schedule => Icons.schedule_rounded,
-    CatalogTheme.packages => Icons.loyalty_outlined,
-    CatalogTheme.result => Icons.auto_awesome_mosaic_outlined,
-    CatalogTheme.preCare => Icons.spa_outlined,
-    CatalogTheme.postCare => Icons.water_drop_outlined,
-    CatalogTheme.testimonial => Icons.star_outline_rounded,
-    CatalogTheme.editorial => Icons.workspace_premium_outlined,
-  };
-
-  Widget _catalogStarterStrip(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Criar nova arte pronta', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final item in CatalogTheme.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ActionChip(
-                    avatar: Icon(_themeIcon(item), size: 17),
-                    label: Text(item.label),
-                    onPressed: () => _createCatalogArt(item),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _catalogView(
     BuildContext context,
     List<DayAdDraft> items,
@@ -438,174 +384,190 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
   ) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    if (items.isEmpty || active == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: scheme.primaryContainer,
+                child: Icon(
+                  Icons.auto_awesome_outlined,
+                  color: scheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Seu catálogo livre de artes',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Crie posts extras de horários, promoções, antes e depois, dicas de cuidados ou depoimentos sem alterar as artes da semana.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _openNewCatalogPicker,
+                icon: const Icon(Icons.add),
+                label: const Text('Nova arte'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _catalogStarterStrip(context),
-        const SizedBox(height: 14),
-        if (items.isEmpty || active == null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor: scheme.primaryContainer,
-                    child: Icon(
-                      Icons.auto_awesome_outlined,
-                      color: scheme.onPrimaryContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Seu catálogo livre de artes',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Crie posts extras de horários, promoções, antes e depois, dicas de cuidados ou depoimentos sem alterar as artes da semana.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: () =>
-                        _createCatalogArt(CatalogTheme.packages, openEditor: true),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Criar primeira arte extra'),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else ...[
-          SizedBox(
-            height: 112,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, i) {
-                final d = items[i];
-                final selected = d.customId == active.customId;
+        SizedBox(
+          height: 112,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length + 1,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              if (index == 0) {
                 return InkWell(
-                  onTap: () => setState(() => _pickedCustomId = d.customId),
+                  onTap: _openNewCatalogPicker,
                   borderRadius: BorderRadius.circular(12),
                   child: SizedBox(
                     width: 68,
                     child: Column(
                       children: [
                         Expanded(
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? scheme.primary
-                                      : scheme.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: AspectRatio(
-                                  aspectRatio: 9 / 16,
-                                  child: AdCanvas(
-                                    draft: d,
-                                    brand: brand,
-                                    borderRadius: 8,
-                                  ),
-                                ),
+                          child: Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer.withValues(
+                                alpha: 0.55,
                               ),
-                              if (d.published)
-                                const Positioned(
-                                  top: -3,
-                                  right: -3,
-                                  child: CircleAvatar(
-                                    radius: 8,
-                                    backgroundColor: Color(0xFF1E9B4B),
-                                    child: Icon(
-                                      Icons.check_rounded,
-                                      size: 11,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                            ],
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: scheme.primary.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: 28,
+                              color: scheme.primary,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          d.customTitle,
+                          'Nova arte',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
                           style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: selected
-                                ? FontWeight.w800
-                                : FontWeight.w500,
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
                     ),
                   ),
                 );
-              },
+              }
+
+              final d = items[index - 1];
+              final selected = d.customId == active.customId;
+              return InkWell(
+                onTap: () => setState(() => _pickedCustomId = d.customId),
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 68,
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? scheme.primary
+                                : scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: AspectRatio(
+                            aspectRatio: 9 / 16,
+                            child: AdCanvas(
+                              draft: d,
+                              brand: brand,
+                              borderRadius: 8,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        d.customTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: selected
+                              ? FontWeight.w800
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          active.customTitle,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(minimumSize: const Size(48, 42)),
+              onPressed: () => _openEditorFor(active),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Editar arte'),
             ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            active.customTitle,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(minimumSize: const Size(48, 44)),
-                onPressed: () => openPage(
-                  context,
-                  AdEditorPage(customId: active.customId),
-                ),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('Editar arte'),
+            ActionChip(
+              avatar: const Icon(Icons.auto_awesome_outlined, size: 17),
+              label: const Text('Nova frase'),
+              onPressed: () => cycleAdPhrase(context, active),
+            ),
+            IconButton.outlined(
+              tooltip: 'Duplicar arte',
+              onPressed: () => _duplicateToCatalog(active),
+              icon: const Icon(Icons.copy_all_outlined, size: 19),
+            ),
+            IconButton.outlined(
+              tooltip: 'Excluir arte',
+              onPressed: () => _deleteCatalogArt(active),
+              icon: Icon(
+                Icons.delete_outline,
+                size: 19,
+                color: scheme.error,
               ),
-              FilterChip(
-                label: Text(
-                  active.published ? 'Publicado' : 'Marcar publicado',
-                ),
-                selected: active.published,
-                onSelected: (v) => _ads.markPublished(active, published: v),
-              ),
-              IconButton.outlined(
-                tooltip: 'Duplicar arte',
-                onPressed: () => _duplicateToCatalog(active),
-                icon: const Icon(Icons.copy_all_outlined, size: 19),
-              ),
-              IconButton.outlined(
-                tooltip: 'Excluir arte',
-                onPressed: () => _deleteCatalogArt(active),
-                icon: Icon(
-                  Icons.delete_outline,
-                  size: 19,
-                  color: scheme.error,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          _preview(active, brand),
-          const SizedBox(height: 18),
-          _caption(context, active, brand),
-        ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _preview(active, brand),
+        const SizedBox(height: 18),
+        _caption(context, active, brand),
       ],
     );
   }
@@ -662,20 +624,12 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                         onPressed: send(target),
                       ),
                     ),
-                    const SizedBox(width: 5),
+                    const SizedBox(width: 6),
                   ],
                   IconButton.filledTonal(
-                    visualDensity: VisualDensity.compact,
                     tooltip: 'Salvar na galeria',
                     onPressed: send(SocialTarget.saveGallery),
-                    icon: const Icon(Icons.download_rounded, size: 20),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Compartilhar em outros apps',
-                    onPressed: send(SocialTarget.system),
-                    icon: const Icon(Icons.share_outlined, size: 20),
+                    icon: const Icon(Icons.download_rounded, size: 21),
                   ),
                 ],
               ),
@@ -716,6 +670,12 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                 value: () => openBrandForm(context),
                 child: const Text('Dados da marca'),
               ),
+              if (activeDraft != null)
+                PopupMenuItem(
+                  value: () => _export(activeDraft, SocialTarget.system),
+                  enabled: !_exporting,
+                  child: const Text('Compartilhar em outros apps'),
+                ),
               if (activeDraft != null && !activeDraft.isCustom)
                 PopupMenuItem(
                   value: () => _duplicateToCatalog(activeDraft),
@@ -754,7 +714,12 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                         segments: [
                           ButtonSegment(
                             value: _AdsSection.week,
-                            label: Text(_AdsSection.week.label),
+                            label: Text(
+                              _AdsSection.week.label,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           ButtonSegment(
                             value: _AdsSection.catalog,
@@ -762,6 +727,9 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
                               customList.isEmpty
                                   ? _AdsSection.catalog.label
                                   : '${_AdsSection.catalog.label} (${customList.length})',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
@@ -808,6 +776,80 @@ class _AdsPageState extends State<AdsPage> with WidgetsBindingObserver {
           : _exportBar(context, activeDraft),
     );
   });
+}
+
+/// Tela cheia e limpa para escolher o objetivo de uma nova arte do Catálogo livre.
+class _NewCatalogArtPage extends StatelessWidget {
+  const _NewCatalogArtPage();
+
+  static (IconData, String) _meta(CatalogTheme theme) => switch (theme) {
+    CatalogTheme.schedule => (
+      Icons.schedule_rounded,
+      'Divulgue os horários livres e vagas do dia.',
+    ),
+    CatalogTheme.packages => (
+      Icons.loyalty_outlined,
+      'Apresente pacotes, combos e valores promocionais.',
+    ),
+    CatalogTheme.result => (
+      Icons.auto_awesome_mosaic_outlined,
+      'Mostre fotos de marquinha ou comparativo Antes & Depois.',
+    ),
+    CatalogTheme.preCare => (
+      Icons.spa_outlined,
+      'Oriente a cliente sobre como se preparar antes da sessão.',
+    ),
+    CatalogTheme.postCare => (
+      Icons.water_drop_outlined,
+      'Dicas para hidratar e manter a cor dourada por mais tempo.',
+    ),
+    CatalogTheme.testimonial => (
+      Icons.star_outline_rounded,
+      'Destaque elogios e avaliações 5 estrelas de clientes.',
+    ),
+    CatalogTheme.editorial => (
+      Icons.workspace_premium_outlined,
+      'Comunicado elegante estilo capa de revista.',
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Nova arte do catálogo')),
+      body: Content(
+        width: 560,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          children: [
+            for (final item in CatalogTheme.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Builder(
+                  builder: (_) {
+                    final (icon, subtitle) = _meta(item);
+                    return Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: scheme.primaryContainer,
+                          child: Icon(icon, color: scheme.onPrimaryContainer),
+                        ),
+                        title: Text(item.label),
+                        subtitle: Text(subtitle),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => closePage(context, item),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Miniatura de um dia na faixa da semana.
@@ -928,7 +970,7 @@ class _ExportButton extends StatelessWidget {
     style: FilledButton.styleFrom(
       backgroundColor: color,
       foregroundColor: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       minimumSize: const Size(0, 44),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),

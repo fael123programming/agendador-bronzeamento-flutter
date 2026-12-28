@@ -667,8 +667,10 @@ class AdCopyBank {
   static bool hasCustomText(DayAdDraft draft) {
     if (draft.isCustom) {
       return !copiesForCatalog(draft.customTheme).any(
-        (copy) => _uses(draft, copy),
-      );
+            (copy) => _uses(draft, copy),
+          ) &&
+          !copiesForWeekday(draft.weekday).any((copy) => _uses(draft, copy)) &&
+          !closedCopies(draft.weekday).any((copy) => _uses(draft, copy));
     }
     return !hasRetiredText(draft) &&
         !(draft.closed

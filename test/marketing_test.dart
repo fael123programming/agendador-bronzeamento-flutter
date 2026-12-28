@@ -269,7 +269,7 @@ void main() {
       await tester.tap(find.text('Editar arte'));
       await tester.pumpAndSettle();
       expect(find.byType(AdEditorPage), findsOneWidget);
-      await tester.tap(find.text('Visual'));
+      await tester.tap(find.text('Estilo'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Feed (1:1)'));
       await tester.runAsync(
@@ -278,7 +278,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(f.ads.days.first.format, AdFormat.square);
 
-      // As miniaturas dos estilos rolam para o lado.
+      // As miniaturas dos estilos rolam para o lado, mantendo a prévia fixa no topo.
+      final previewTopBefore = tester.getTopLeft(find.byType(AdCanvas).first).dy;
       await tester.ensureVisible(find.text('Luxo Black & Gold'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Luxo Black & Gold'));
@@ -287,10 +288,17 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(f.ads.days.first.style, AdStyle.blackGold);
-
-      // Edita a frase principal.
-      await tester.drag(find.byType(ListView), const Offset(0, 900));
+      await tester.drag(
+        find.byKey(const ValueKey('editor_controls_scroll_style')),
+        const Offset(0, -140),
+      );
       await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byType(AdCanvas).first).dy,
+        closeTo(previewTopBefore, 0.5),
+      );
+
+      // Edita a frase principal (as abas ficam sempre visíveis, sem precisar rolar).
       await tester.tap(find.text('Texto'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Editar textos'));
@@ -798,12 +806,43 @@ void main() {
         }
       }
 
-      // Testa fluxo do Catálogo Livre na AdsPage.
+      // Testa fluxo simplificado da AdsPage: Nova frase em 1 clique, Editar legenda em 1 clique,
+      // toque direto na arte e criação em tela cheia no Catálogo Livre.
       await tester.pumpWidget(const MaterialApp(home: AdsPage()));
+      await tester.pumpAndSettle();
+
+      final todayWeekday = f.ads.clock().weekday;
+      final beforePhrase = f.ads.days
+          .firstWhere((d) => d.weekday == todayWeekday)
+          .headline;
+      await tester.tap(find.text('Nova frase'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        f.ads.days.firstWhere((d) => d.weekday == todayWeekday).headline,
+        isNot(equals(beforePhrase)),
+      );
+
+      await tester.ensureVisible(find.byTooltip('Editar legenda'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Editar legenda'));
+      await tester.pumpAndSettle();
+      expect(find.text('Legenda da publicação'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Catálogo livre'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Catálogo livre'));
       await tester.pumpAndSettle();
       expect(find.text('Seu catálogo livre de artes'), findsOneWidget);
+
+      await tester.tap(find.text('Nova arte'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nova arte do catálogo'), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
 
       await tester.tap(find.text('Horários & Vagas'));
       await tester.runAsync(
@@ -812,6 +851,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(f.ads.customAds, hasLength(1));
       expect(f.ads.customAds.single.style, AdStyle.schedule);
+      // Já abre direto no editor para personalizar sem clique extra.
+      expect(find.byType(AdEditorPage), findsOneWidget);
+
+      // Testa aba Foto simplificada: Antes & Depois em 1 clique sem modal e gesto direto na foto.
+      await tester.tap(find.text('Foto'));
+      await tester.pumpAndSettle();
+      expect(find.text('Galeria'), findsOneWidget);
+      expect(find.text('Câmera'), findsOneWidget);
+      expect(find.text('Zoom'), findsNothing);
+      expect(find.text('Posição horizontal'), findsNothing);
+      expect(find.text('Posição vertical'), findsNothing);
+
+      await tester.tap(find.text('Antes & Depois (2 fotos)'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(f.ads.customAds.single.style, AdStyle.polaroid);
+      expect(f.ads.customAds.single.secondPhotoPath, isNotNull);
+
+      // Gesto de arrasto direto na foto da prévia atualiza o enquadramento.
+      await tester.runAsync(
+        () => f.ads.updateDraft(
+          f.ads.customAds.single.copyWith(photoZoom: 1.6),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final editorCanvas = find
+          .descendant(
+            of: find.byType(AdEditorPage),
+            matching: find.byType(AdCanvas),
+          )
+          .first;
+      final canvasRect = tester.getRect(editorCanvas);
+      await tester.dragFrom(
+        canvasRect.topLeft +
+            Offset(canvasRect.width * 0.26, canvasRect.height * 0.28),
+        const Offset(-28, -20),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(f.ads.customAds.single.photoAlignX, isNot(equals(0.0)));
       expect(tester.takeException(), isNull);
     },
   );
@@ -967,6 +1050,161 @@ void main() {
       await f.ads.cycleCopy(rotated);
       final preserved = f.ads.customAds.firstWhere((a) => a.customId == promo.customId);
       expect(preserved.priceTag, 'Pacote VIP R\$ 280');
+
+      // Duplicar uma arte semanal sugerida para o Catálogo Livre não acusa falso positivo de texto digitado.
+      final weeklyCopy = await f.ads.duplicateToCatalog(f.ads.days.first);
+      expect(AdCopyBank.hasCustomText(weeklyCopy), isFalse);
+      await f.ads.updateDraft(
+        f.ads.days.first.copyWith(headline: 'Frase digitada pela Fabi'),
+      );
+      final customTyped = await f.ads.duplicateToCatalog(f.ads.days.first);
+      expect(AdCopyBank.hasCustomText(customTyped), isTrue);
+    },
+  );
+
+  testWidgets(
+    '320x640 com fonte 1.6x, cancelamento de gesto na foto, seções expansíveis estáveis e exportação direto do editor',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(() {
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        tester.view.reset();
+      });
+
+      await tester.runAsync(() => f.ads.init());
+      await tester.pumpWidget(const MaterialApp(home: AdsPage()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Tocar direto na prévia da arte na AdsPage abre o AdEditorPage.
+      await tester.ensureVisible(find.byType(AdCanvas).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AdCanvas).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(AdEditorPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Abre aba Estilo e expande Clima e Cores/letras/selos: clicar em chips não fecha a seção.
+      await tester.tap(find.text('Estilo'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Cores, letras e selos'));
+      await tester.tap(find.text('Cores, letras e selos'));
+      await tester.pumpAndSettle();
+      expect(find.text('Paleta de cores'), findsOneWidget);
+      await tester.ensureVisible(find.text('Rosé & Nude'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rosé & Nude'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      // O ExpansionTile continua aberto após escolher uma paleta!
+      expect(find.text('Paleta de cores'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Ativa Antes & Depois na aba Foto sem overflow em 320x640 @ 1.6x.
+      await tester.ensureVisible(find.text('Foto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Foto'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Antes & Depois (2 fotos)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Antes & Depois (2 fotos)'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Simula um gesto de arrasto na foto cancelado pelo sistema (PointerCancelEvent):
+      // o deslocamento é salvo e não trava edições posteriores.
+      final weekday = f.ads.clock().weekday;
+      await tester.runAsync(
+        () => f.ads.updateDraft(
+          f.ads.days
+              .firstWhere((d) => d.weekday == weekday)
+              .copyWith(
+                style: AdStyle.photoDay,
+                photoZoom: 1.8,
+                clearSecondPhoto: true,
+              ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final editorCanvas = find
+          .descendant(
+            of: find.byType(AdEditorPage),
+            matching: find.byType(AdCanvas),
+          )
+          .first;
+      await tester.ensureVisible(editorCanvas);
+      await tester.pumpAndSettle();
+      final canvasRect = tester.getRect(editorCanvas);
+      // Inicia no terço superior da foto (acima do cartão de vidro fosco).
+      final startPoint =
+          canvasRect.topLeft +
+          Offset(canvasRect.width * 0.5, canvasRect.height * 0.28);
+      final gesture = await tester.startGesture(startPoint);
+      await gesture.moveBy(const Offset(-22, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-22, 0)); // vence kPanSlop (36px) -> onScaleStart
+      await tester.pump();
+      await gesture.moveBy(const Offset(-35, 0)); // dispara onScaleUpdate
+      await tester.pump();
+      await gesture.cancel();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final afterCancel = f.ads.days.firstWhere((d) => d.weekday == weekday);
+      expect(afterCancel.photoAlignX, greaterThan(0.05));
+
+      // Mudança posterior na arte reflete imediatamente (sem ficar sombreada por estado de gesto).
+      await tester.runAsync(
+        () => f.ads.updateDraft(
+          afterCancel.copyWith(headline: 'Frase pós-gesto visível'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Frase pós-gesto visível'), findsWidgets);
+
+      // Exporta PNG 1080x1920 direto do topo do AdEditorPage sem precisar sair da tela.
+      const share = MethodChannel('fabi_bronze/social_share');
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final savedPaths = <String>[];
+      messenger
+        ..setMockMethodCallHandler(paths, (_) async => f.dir.path)
+        ..setMockMethodCallHandler(share, (call) async {
+          savedPaths.add((call.arguments as Map)['path'] as String);
+          return 'saved';
+        });
+      addTearDown(() {
+        messenger
+          ..setMockMethodCallHandler(paths, null)
+          ..setMockMethodCallHandler(share, null);
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        await tester.tap(find.byTooltip('Salvar na galeria'));
+        for (var i = 0; i < 60 && savedPaths.isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+      expect(savedPaths, hasLength(1));
+      final png = ByteData.sublistView(
+        File(savedPaths.single).readAsBytesSync(),
+      );
+      expect((png.getUint32(16), png.getUint32(20)), (1080, 1920));
+      expect(tester.takeException(), isNull);
     },
   );
 }

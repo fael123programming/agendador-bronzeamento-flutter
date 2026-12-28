@@ -24,6 +24,16 @@ enum AdCanvasTapTarget {
   extras,
 }
 
+/// Callback para gestos diretos de pinça (zoom) e arrasto (enquadramento) na foto.
+typedef AdPhotoTransformCallback =
+    void Function({
+      required bool secondPhoto,
+      required double zoom,
+      required double alignX,
+      required double alignY,
+      required bool commit,
+    });
+
 /// Renderiza a arte do anúncio em proporção exata (9:16, 4:5 ou 1:1) sobre uma
 /// tela lógica fixa de 360×640, 360×450 ou 360×360, escalando perfeitamente
 /// tanto para miniaturas quanto para exportação PNG em 1080px.
@@ -34,12 +44,14 @@ class AdCanvas extends StatelessWidget {
     required this.brand,
     this.borderRadius = 0,
     this.onTapTarget,
+    this.onPhotoTransform,
   });
 
   final DayAdDraft draft;
   final BrandProfile brand;
   final double borderRadius;
   final ValueChanged<AdCanvasTapTarget>? onTapTarget;
+  final AdPhotoTransformCallback? onPhotoTransform;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +77,7 @@ class AdCanvas extends StatelessWidget {
                 brand: brand,
                 compactPreview: compactPreview,
                 onTapTarget: onTapTarget,
+                onPhotoTransform: onPhotoTransform,
               ),
             ),
           );
@@ -87,12 +100,14 @@ class _AdArtworkDispatcher extends StatelessWidget {
     required this.brand,
     this.compactPreview = false,
     this.onTapTarget,
+    this.onPhotoTransform,
   });
 
   final DayAdDraft draft;
   final BrandProfile brand;
   final bool compactPreview;
   final ValueChanged<AdCanvasTapTarget>? onTapTarget;
+  final AdPhotoTransformCallback? onPhotoTransform;
 
   @override
   Widget build(BuildContext context) => switch (draft.style) {
@@ -126,11 +141,13 @@ class _AdArtworkDispatcher extends StatelessWidget {
       brand: brand,
       compactPreview: compactPreview,
       onTapTarget: onTapTarget,
+      onPhotoTransform: onPhotoTransform,
     ),
     AdStyle.polaroid => _PolaroidArt(
       draft: draft,
       brand: brand,
       onTapTarget: onTapTarget,
+      onPhotoTransform: onPhotoTransform,
     ),
     AdStyle.schedule => _ScheduleArt(
       draft: draft,
@@ -479,27 +496,32 @@ class _FitBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget content = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: LayoutBuilder(
-        builder: (_, constraints) => FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: alignment,
-          child: SizedBox(
-            width: constraints.maxWidth,
-            child: Column(mainAxisSize: MainAxisSize.min, children: children),
+    Widget inner = Column(mainAxisSize: MainAxisSize.min, children: children);
+    if (onTap != null) {
+      inner = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: inner,
+        ),
+      );
+    }
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: LayoutBuilder(
+          builder: (_, constraints) => FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: alignment,
+            child: SizedBox(
+              width: constraints.maxWidth,
+              child: inner,
+            ),
           ),
         ),
       ),
     );
-    if (onTap != null) {
-      content = GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: onTap,
-        child: content,
-      );
-    }
-    return Expanded(child: content);
   }
 }
 
@@ -832,6 +854,131 @@ Widget _goldDivider({
     ),
   ),
 );
+
+/// Superfície interativa para arrastar e dar zoom com pinça direto na foto.
+class _InteractivePhotoSurface extends StatefulWidget {
+  const _InteractivePhotoSurface({
+    required this.child,
+    required this.secondPhoto,
+    required this.zoom,
+    required this.alignX,
+    required this.alignY,
+    required this.target,
+    this.onTapTarget,
+    this.onPhotoTransform,
+  });
+
+  final Widget child;
+  final bool secondPhoto;
+  final double zoom;
+  final double alignX;
+  final double alignY;
+  final AdCanvasTapTarget target;
+  final ValueChanged<AdCanvasTapTarget>? onTapTarget;
+  final AdPhotoTransformCallback? onPhotoTransform;
+
+  @override
+  State<_InteractivePhotoSurface> createState() =>
+      _InteractivePhotoSurfaceState();
+}
+
+class _InteractivePhotoSurfaceState extends State<_InteractivePhotoSurface> {
+  double _startZoom = 1.0;
+  double _curZoom = 1.0;
+  double _curX = 0.0;
+  double _curY = 0.0;
+  Offset _lastLocalFocal = Offset.zero;
+  bool _dirty = false;
+
+  void _commitIfDirty(AdPhotoTransformCallback transform) {
+    if (!_dirty) return;
+    _dirty = false;
+    transform(
+      secondPhoto: widget.secondPhoto,
+      zoom: _curZoom,
+      alignX: _curX,
+      alignY: _curY,
+      commit: true,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final transform = widget.onPhotoTransform;
+    if (transform == null) {
+      return _tappable(widget.child, widget.onTapTarget, widget.target);
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth <= 1 ? 180.0 : constraints.maxWidth;
+        final height =
+            constraints.maxHeight <= 1 ? 180.0 : constraints.maxHeight;
+        return Listener(
+          onPointerCancel: (_) => _commitIfDirty(transform),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.grab,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTapTarget == null
+                  ? null
+                  : () => widget.onTapTarget!(widget.target),
+              onDoubleTap: () {
+                _dirty = false;
+                final hasOffset =
+                    widget.zoom > 1.05 ||
+                    widget.alignX.abs() > 0.05 ||
+                    widget.alignY.abs() > 0.05;
+                transform(
+                  secondPhoto: widget.secondPhoto,
+                  zoom: hasOffset ? 1.0 : 1.45,
+                  alignX: 0.0,
+                  alignY: 0.0,
+                  commit: true,
+                );
+              },
+              onScaleStart: (details) {
+                _startZoom = widget.zoom;
+                _curZoom = widget.zoom;
+                _curX = widget.alignX;
+                _curY = widget.alignY;
+                _lastLocalFocal = details.localFocalPoint;
+                _dirty = false;
+              },
+              onScaleUpdate: (details) {
+                final localDelta = details.localFocalPoint - _lastLocalFocal;
+                _lastLocalFocal = details.localFocalPoint;
+                final nextZoom = (_startZoom * details.scale).clamp(1.0, 2.6);
+                final nextX =
+                    (_curX - (localDelta.dx / (width * 0.45)) / nextZoom)
+                        .clamp(-1.0, 1.0);
+                final nextY =
+                    (_curY - (localDelta.dy / (height * 0.45)) / nextZoom)
+                        .clamp(-1.0, 1.0);
+                if ((nextZoom - _curZoom).abs() > 0.003 ||
+                    (nextX - _curX).abs() > 0.003 ||
+                    (nextY - _curY).abs() > 0.003) {
+                  _curZoom = nextZoom;
+                  _curX = nextX;
+                  _curY = nextY;
+                  _dirty = true;
+                  transform(
+                    secondPhoto: widget.secondPhoto,
+                    zoom: nextZoom,
+                    alignX: nextX,
+                    alignY: nextY,
+                    commit: false,
+                  );
+                }
+              },
+              onScaleEnd: (_) => _commitIfDirty(transform),
+              child: widget.child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
 
 /// Fotografia com suporte a zoom, enquadramento (pan), filtro quente dourado e
 /// fallback elegante para galeria interna ou gradiente bokeh.
@@ -2102,11 +2249,13 @@ class _PhotoDayArt extends StatelessWidget {
     required this.brand,
     this.compactPreview = false,
     this.onTapTarget,
+    this.onPhotoTransform,
   });
   final DayAdDraft draft;
   final BrandProfile brand;
   final bool compactPreview;
   final ValueChanged<AdCanvasTapTarget>? onTapTarget;
+  final AdPhotoTransformCallback? onPhotoTransform;
 
   @override
   Widget build(BuildContext context) {
@@ -2148,8 +2297,15 @@ class _PhotoDayArt extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        _tappable(
-          _FramedPhoto(
+        _InteractivePhotoSurface(
+          secondPhoto: false,
+          zoom: draft.photoZoom,
+          alignX: draft.photoAlignX,
+          alignY: draft.photoAlignY,
+          target: AdCanvasTapTarget.photo,
+          onTapTarget: onTapTarget,
+          onPhotoTransform: onPhotoTransform,
+          child: _FramedPhoto(
             photoPath: draft.photoPath,
             defaultAsset: 'assets/ad_backgrounds/luz_dourada.jpg',
             zoom: draft.photoZoom,
@@ -2157,8 +2313,6 @@ class _PhotoDayArt extends StatelessWidget {
             alignY: draft.photoAlignY,
             warmth: draft.photoWarmth,
           ),
-          onTapTarget,
-          AdCanvasTapTarget.photo,
         ),
         IgnorePointer(
           child: DecoratedBox(
@@ -2412,10 +2566,12 @@ class _PolaroidArt extends StatelessWidget {
     required this.draft,
     required this.brand,
     this.onTapTarget,
+    this.onPhotoTransform,
   });
   final DayAdDraft draft;
   final BrandProfile brand;
   final ValueChanged<AdCanvasTapTarget>? onTapTarget;
+  final AdPhotoTransformCallback? onPhotoTransform;
 
   @override
   Widget build(BuildContext context) {
@@ -2445,8 +2601,15 @@ class _PolaroidArt extends StatelessWidget {
       required double ay,
       required AdCanvasTapTarget target,
       String? badge,
-    }) => _tappable(
-      Container(
+    }) => _InteractivePhotoSurface(
+      secondPhoto: target == AdCanvasTapTarget.secondPhoto,
+      zoom: zoom,
+      alignX: ax,
+      alignY: ay,
+      target: target,
+      onTapTarget: onTapTarget,
+      onPhotoTransform: onPhotoTransform,
+      child: Container(
         padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
           color: colors.isDark ? const Color(0xFF261A11) : Colors.white,
@@ -2504,8 +2667,6 @@ class _PolaroidArt extends StatelessWidget {
           ),
         ),
       ),
-      onTapTarget,
-      target,
     );
 
     final photoHeight = isStory ? 236.0 : (isSquare ? 112.0 : 156.0);
