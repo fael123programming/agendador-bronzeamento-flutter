@@ -1,8 +1,11 @@
 import 'package:agendador_bronzeamento/database/models/bronze_package.dart';
+import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/beds/widgets/session_fields.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:agendador_bronzeamento/views/whatsapp/whatsapp_message_page.dart';
+import 'package:agendador_bronzeamento/whatsapp/whatsapp_models.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -408,6 +411,32 @@ class ClientPackagesSection extends StatelessWidget {
                                     style: theme.textTheme.titleSmall,
                                   ),
                                 ),
+                                if (pkg.isActive &&
+                                    Get.isRegistered<ClientController>())
+                                  Builder(
+                                    builder: (context) {
+                                      final client =
+                                          Get.find<ClientController>()
+                                              .findById(clientId);
+                                      if (client == null) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'Avisar pacote no WhatsApp',
+                                        onPressed: () => openWhatsAppComposer(
+                                          context,
+                                          client,
+                                          initialTopic: WhatsAppTopic.packages,
+                                          preferredPackageId: pkg.id,
+                                        ),
+                                        icon: WhatsAppIcon(
+                                          size: 20,
+                                          color: scheme.tertiary,
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 PopupMenuButton<String>(
                                   tooltip: 'Opções do pacote',
                                   onSelected: (value) {

@@ -5,7 +5,7 @@ Aplicativo Flutter de gestão de macas, clientes, histórico e receita. A interf
 ## Telas
 
 - **Macas**: mostra primeiro quem precisa de você (iniciar a próxima virada ou salvar o bronze) e depois as viradas em andamento, da que vence antes para a que vence depois. Tocar numa maca abre os tempos, as próximas viradas, o encerramento antecipado e o cancelamento.
-- **Clientes**: busca, ordenação e a ficha de cada cliente, com observações, pacotes e bronzes. **Editar** abre o cadastro.
+- **Clientes**: busca, ordenação, filtros rápidos (*Com pacote*, *Sumidas* e *Pós-bronze*), envio contextualizado de mensagens para o WhatsApp (80 modelos prontos por assunto + modelos próprios) e a ficha de cada cliente, com observações, pacotes e bronzes. **Editar** abre o cadastro.
 - **Anúncios**: a arte de hoje pronta para compartilhar, as outras seis da semana e o **Catálogo livre** para ofertas, horários, antes e depois, cuidados e depoimentos. São dezessete estilos (incluindo fotografia editorial, quadros comerciais e cenários ilustrados em traço fino dourado), três formatos (9:16, 4:5 e 1:1), galeria interna de fotos e opção **Salvar na galeria**. **Marcar fechado** troca a arte do dia por um aviso de que não haverá atendimento.
 - **Resumo**: receita, bronzes, clientes novas, pacotes e atendimentos por mês, por ano ou de todo o histórico.
 - **Ajustes** fica na engrenagem do topo (na barra lateral, em telas largas) e reúne tempos e preço, toque do alarme, alertas, backup e atualizações.
@@ -29,9 +29,9 @@ Bloquear a tela é compatível com as sessões em andamento. Forçar a parada do
 
 ## Dados locais
 
-O banco está na versão 7 e é atualizado ao abrir o app, sem perder os dados de versões anteriores. Importação e exportação ficam em **Ajustes → Backup** e incluem cadastros, fotos das clientes, observações, histórico, pacotes, tempos e preço, dados da marca e anúncios (semana e catálogo livre). As fotos locais dos anúncios e o logo enviado do aparelho ficam no dispositivo de origem, enquanto as fotos da galeria interna do app são preservadas. Os temporizadores em curso ficam no aparelho de origem. A importação substitui os dados locais em uma transação e exige que todas as macas estejam livres. Guarde os arquivos de backup em local privado.
+O banco está na versão 8 e é atualizado ao abrir o app, sem perder os dados de versões anteriores. Importação e exportação ficam em **Ajustes → Backup** e incluem cadastros, fotos das clientes, observações, histórico, pacotes, tempos e preço, dados da marca, anúncios (semana e catálogo livre) e modelos/preferências de mensagens do WhatsApp. As fotos locais dos anúncios e o logo enviado do aparelho ficam no dispositivo de origem, enquanto as fotos da galeria interna do app são preservadas. Os temporizadores em curso ficam no aparelho de origem. A importação substitui os dados locais em uma transação e exige que todas as macas estejam livres. Guarde os arquivos de backup em local privado.
 
-A importação aceita backups das versões 1 a 7 do banco. Se a estrutura for incompatível ou houver registros inválidos, como nomes duplicados após desconsiderar maiúsculas e espaços nas extremidades, a operação é desfeita e os dados locais são preservados.
+A importação aceita backups das versões 1 a 8 do banco. Se a estrutura for incompatível ou houver registros inválidos, como nomes duplicados após desconsiderar maiúsculas e espaços nas extremidades, a operação é desfeita e os dados locais são preservados.
 
 ## Desenvolvimento
 

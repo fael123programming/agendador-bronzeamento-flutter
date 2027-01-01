@@ -10,6 +10,7 @@ import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/utils/notification_service.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
+import 'package:agendador_bronzeamento/whatsapp/whatsapp_controller.dart';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -88,6 +89,7 @@ class Fixture {
   final config = Get.put(ConfigController());
   final presets = Get.put(TurnPresetController());
   late AdController ads;
+  late WhatsAppController whatsapp;
   DateTime time = DateTime(2026, 2, 28, 23, 59, 55);
   late TimerController timers;
   late Directory dir;
@@ -102,6 +104,7 @@ class Fixture {
     ads = Get.put(
       AdController(clock: () => time, documentsDirectory: () async => dir),
     );
+    whatsapp = Get.put(WhatsAppController(clock: () => time));
     timers = register();
   }
 

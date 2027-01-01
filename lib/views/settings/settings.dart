@@ -11,6 +11,8 @@ import 'package:agendador_bronzeamento/views/settings/screens/alarm_sound/alarm_
 import 'package:agendador_bronzeamento/views/settings/screens/database/database.dart';
 import 'package:agendador_bronzeamento/views/settings/screens/default_values/default_values.dart';
 import 'package:agendador_bronzeamento/views/update_sheet.dart';
+import 'package:agendador_bronzeamento/views/whatsapp/whatsapp_templates_page.dart';
+import 'package:agendador_bronzeamento/whatsapp/whatsapp_controller.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -193,9 +195,11 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes')),
       body: Content(
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             _Group('Atendimento', [
               Obx(() {
                 final config = Get.find<ConfigController>().current.value;
@@ -234,6 +238,21 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
                   child: const Text('Verificar'),
                 ),
               ),
+              Obx(() {
+                final wpp = ensureWhatsAppController();
+                final count = wpp.templates.length;
+                final modelsLabel = count == 0
+                    ? '80 modelos prontos'
+                    : count == 1
+                    ? '1 modelo seu + 80 prontos'
+                    : '$count modelos seus + 80 prontos';
+                return _Option(
+                  Icons.chat_outlined,
+                  'Mensagens do WhatsApp',
+                  '${wpp.voice.value.label}  •  $modelsLabel',
+                  () => openPage(context, const WhatsAppTemplatesPage()),
+                );
+              }),
             ]),
             _Group('Dados', [
               _Option(
@@ -254,6 +273,7 @@ class _SettingsState extends State<Settings> with WidgetsBindingObserver {
               ),
             ]),
           ],
+          ),
         ),
       ),
     );

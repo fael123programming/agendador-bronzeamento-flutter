@@ -2,7 +2,6 @@ import 'package:agendador_bronzeamento/database/models/bronze.dart';
 import 'package:agendador_bronzeamento/database/models/client.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
-import 'package:agendador_bronzeamento/utils/sender.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
 import 'package:agendador_bronzeamento/views/beds/screens/bed_details.dart';
 import 'package:agendador_bronzeamento/views/bronzes/bronzes.dart';
@@ -10,6 +9,8 @@ import 'package:agendador_bronzeamento/views/clients/screens/client_details.dart
 import 'package:agendador_bronzeamento/views/components.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/packages/packages.dart';
+import 'package:agendador_bronzeamento/views/whatsapp/whatsapp_message_page.dart';
+import 'package:agendador_bronzeamento/whatsapp/whatsapp_models.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -21,15 +22,17 @@ Future<void> addClient(BuildContext context) async {
   }
 }
 
-Future<void> openWhatsApp(BuildContext context, Client client) async {
-  final sent = await sendWppMessage(
-    client.name.split(' ').first,
-    client.phoneNumber,
-  );
-  if (!sent && context.mounted) {
-    message(context, 'Não foi possível abrir o WhatsApp.');
-  }
-}
+Future<void> openWhatsApp(
+  BuildContext context,
+  Client client, {
+  WhatsAppTopic? initialTopic,
+  int? preferredPackageId,
+}) => openWhatsAppComposer(
+  context,
+  client,
+  initialTopic: initialTopic,
+  preferredPackageId: preferredPackageId,
+);
 
 /// Ficha da cliente: só leitura. Editar abre outra tela.
 class ClientPage extends StatefulWidget {

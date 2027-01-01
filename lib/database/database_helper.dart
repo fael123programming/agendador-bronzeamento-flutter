@@ -7,6 +7,7 @@ import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/marketing/ad_models.dart';
 import 'package:agendador_bronzeamento/timers/session.dart';
 import 'package:agendador_bronzeamento/utils/validator.dart';
+import 'package:agendador_bronzeamento/whatsapp/whatsapp_models.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
@@ -47,7 +48,7 @@ class DatabaseHelper {
 
   static Future<Database> openStore(String path) => openDatabase(
     path,
-    version: 7,
+    version: 8,
     onConfigure: (db) => db.execute(enableForeignKeys),
     onCreate: (db, version) async {
       await db.execute(clientTable);
@@ -59,6 +60,8 @@ class DatabaseHelper {
       await db.execute(brandProfileTable);
       await db.execute(weeklyAdTable);
       await db.execute(customAdTable);
+      await db.execute(whatsappSettingsTable);
+      await db.execute(whatsappTemplateTable);
       await _seedDefaultPresets(db);
     },
     onUpgrade: (db, old, version) async {
@@ -277,6 +280,10 @@ class DatabaseHelper {
         }
         await db.execute(customAdTable);
       }
+      if (old < 8) {
+        await db.execute(whatsappSettingsTable);
+        await db.execute(whatsappTemplateTable);
+      }
     },
     onOpen: (db) async {
       await db.execute(_clientIndex);
@@ -457,6 +464,23 @@ class DatabaseHelper {
       published INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0, 1)),
       createdAt TEXT NOT NULL,
       extrasJson TEXT NULL
+    );
+  ''';
+
+  static const whatsappSettingsTable = '''
+    CREATE TABLE IF NOT EXISTS WhatsAppSettings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      voice TEXT NOT NULL DEFAULT 'personal' CHECK (voice IN ('personal', 'studio'))
+    );
+  ''';
+
+  static const whatsappTemplateTable = '''
+    CREATE TABLE IF NOT EXISTS WhatsAppTemplate (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      topic TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      createdAt TEXT NOT NULL
     );
   ''';
 
@@ -852,6 +876,62 @@ class DatabaseHelper {
     whereArgs: [id],
   );
 
+  Future<WhatsAppVoice> selectWhatsAppVoice() async {
+    final rows = await (await database).query('WhatsAppSettings', limit: 1);
+    if (rows.isEmpty) return WhatsAppVoice.personal;
+    return WhatsAppVoice.fromDb(rows.single['voice'] as String?);
+  }
+
+  Future<void> saveWhatsAppVoice(WhatsAppVoice voice) async {
+    final db = await database;
+    await db.insert(
+      'WhatsAppSettings',
+      {'id': 1, 'voice': voice.dbValue},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<CustomWhatsAppTemplate>> selectWhatsAppTemplates() async {
+    final rows = await (await database).query(
+      'WhatsAppTemplate',
+      orderBy: 'id DESC',
+    );
+    return rows.map(CustomWhatsAppTemplate.fromMap).toList();
+  }
+
+  Future<CustomWhatsAppTemplate> saveWhatsAppTemplate(
+    CustomWhatsAppTemplate template,
+  ) async {
+    if (!template.valid) throw ArgumentError('Modelo de WhatsApp inválido');
+    final db = await database;
+    final data = template.toMap();
+    if (template.id <= 0) {
+      final id = await db.insert('WhatsAppTemplate', data);
+      return template.copyWith(
+        id: id,
+        title: template.title.trim(),
+        body: template.body.trim(),
+      );
+    }
+    final count = await db.update(
+      'WhatsAppTemplate',
+      data,
+      where: 'id = ?',
+      whereArgs: [template.id],
+    );
+    if (count != 1) throw StateError('Modelo de WhatsApp não encontrado');
+    return template.copyWith(
+      title: template.title.trim(),
+      body: template.body.trim(),
+    );
+  }
+
+  Future<int> deleteWhatsAppTemplate(int id) async => (await database).delete(
+    'WhatsAppTemplate',
+    where: 'id = ?',
+    whereArgs: [id],
+  );
+
   /// Verifica se um arquivo local de foto/logo ainda é referenciado em
   /// qualquer semana salva, arte do catálogo ou perfil da marca.
   Future<bool> isManagedPhotoReferenced(String photoPath) async {
@@ -933,7 +1013,7 @@ class DatabaseHelper {
     try {
       final db = await database;
       await db.transaction(
-        (source) => _copyData(source, copy, sourceVersion: 7),
+        (source) => _copyData(source, copy, sourceVersion: 8),
       );
     } finally {
       await copy.close();
@@ -949,7 +1029,7 @@ class DatabaseHelper {
     try {
       final check = await source.rawQuery('PRAGMA quick_check(1)');
       final version = await source.getVersion();
-      if (!const {1, 2, 3, 4, 5, 6, 7}.contains(version) ||
+      if (!const {1, 2, 3, 4, 5, 6, 7, 8}.contains(version) ||
           check.length != 1 ||
           check.single.values.single != 'ok') {
         throw const FormatException('Backup inválido');
@@ -982,6 +1062,8 @@ class DatabaseHelper {
       if (version >= 6) 'BrandProfile',
       if (version >= 6) 'WeeklyAdState',
       if (version >= 7) 'CustomAdDraft',
+      if (version >= 8) 'WhatsAppSettings',
+      if (version >= 8) 'WhatsAppTemplate',
     ];
     final placeholders = List.filled(tables.length, '?').join(', ');
     final entries = await source.query(
@@ -1065,6 +1147,12 @@ class DatabaseHelper {
     final customAdRows = sourceVersion >= 7
         ? await source.query('CustomAdDraft', orderBy: 'id ASC')
         : const <Map<String, Object?>>[];
+    final wppSettingsRows = sourceVersion >= 8
+        ? await source.query('WhatsAppSettings')
+        : const <Map<String, Object?>>[];
+    final wppTemplateRows = sourceVersion >= 8
+        ? await source.query('WhatsAppTemplate', orderBy: 'id ASC')
+        : const <Map<String, Object?>>[];
     await target.transaction((tx) async {
       if ((await tx.query('ActiveSession', limit: 1)).isNotEmpty) {
         throw StateError('Há macas em uso');
@@ -1077,6 +1165,8 @@ class DatabaseHelper {
       await tx.delete('BrandProfile');
       await tx.delete('WeeklyAdState');
       await tx.delete('CustomAdDraft');
+      await tx.delete('WhatsAppSettings');
+      await tx.delete('WhatsAppTemplate');
       await tx.insert('Config', config.toMap());
       if (brandRows.isNotEmpty) {
         final row = brandRows.single;
@@ -1191,6 +1281,45 @@ class DatabaseHelper {
           'CustomAdDraft',
           draft.toCustomMap(stripLocalPhotos: true),
         );
+      }
+      if (wppSettingsRows.length > 1) {
+        throw const FormatException('Configuração de WhatsApp inválida');
+      }
+      if (wppSettingsRows.isNotEmpty) {
+        final row = wppSettingsRows.single;
+        final id = row['id'];
+        final voice = row['voice'];
+        if (id != 1 ||
+            voice is! String ||
+            !const {'personal', 'studio'}.contains(voice)) {
+          throw const FormatException('Configuração de WhatsApp inválida');
+        }
+        await tx.insert('WhatsAppSettings', {'id': 1, 'voice': voice});
+      }
+      final seenWppTemplateIds = <int>{};
+      for (final row in wppTemplateRows) {
+        final id = row['id'];
+        final topic = row['topic'];
+        final title = row['title'];
+        final body = row['body'];
+        final createdAt = row['createdAt'];
+        if ((importing &&
+                (id is! int || id <= 0 || !seenWppTemplateIds.add(id))) ||
+            topic is! String ||
+            !WhatsAppTopic.isValidDbValue(topic) ||
+            title is! String ||
+            body is! String ||
+            !isValidIsoTimestamp(createdAt)) {
+          throw const FormatException('Modelo de WhatsApp inválido');
+        }
+        final item = CustomWhatsAppTemplate.fromMap(row);
+        if (!item.valid) {
+          throw const FormatException('Modelo de WhatsApp inválido');
+        }
+        await tx.insert('WhatsAppTemplate', {
+          if (item.id > 0) 'id': item.id,
+          ...item.toMap(),
+        });
       }
       if (copyPresets) {
         final seenKeys = <(TurnPresetKind, int)>{};

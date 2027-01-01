@@ -7,6 +7,7 @@ import 'package:agendador_bronzeamento/database/models/turn_preset.dart';
 import 'package:agendador_bronzeamento/marketing/ad_controller.dart';
 import 'package:agendador_bronzeamento/timers/timer_controller.dart';
 import 'package:agendador_bronzeamento/views/components.dart';
+import 'package:agendador_bronzeamento/whatsapp/whatsapp_controller.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -68,6 +69,9 @@ class _DatabaseState extends State<Database> {
     }
     if (Get.isRegistered<AdController>()) {
       await Get.find<AdController>().init();
+    }
+    if (Get.isRegistered<WhatsAppController>()) {
+      await Get.find<WhatsAppController>().init();
     }
     await Get.find<ClientController>().fetch();
     await history.fetch();

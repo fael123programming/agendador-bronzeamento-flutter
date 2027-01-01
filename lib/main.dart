@@ -12,6 +12,7 @@ import 'package:agendador_bronzeamento/utils/pt_br_localizations.dart';
 import 'package:agendador_bronzeamento/utils/theme.dart';
 import 'package:agendador_bronzeamento/views/home.dart';
 import 'package:agendador_bronzeamento/views/initialization/screens/welcome.dart';
+import 'package:agendador_bronzeamento/whatsapp/whatsapp_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
   final clients = Get.put(ClientController());
   final packages = Get.put(PackageController());
   final ads = Get.put(AdController());
+  final whatsapp = Get.put(WhatsAppController());
   final history = Get.put(BronzeController());
   final alerts = NotificationService();
   final timers = Get.put(TimerController(alerts, history));
@@ -42,6 +44,7 @@ Future<void> main() async {
   await clients.fetch();
   await packages.fetch();
   await ads.init();
+  await whatsapp.init();
   await history.fetch();
   NotificationResponse? launch;
   try {

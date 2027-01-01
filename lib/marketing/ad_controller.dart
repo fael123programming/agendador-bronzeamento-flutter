@@ -167,6 +167,52 @@ class AdController extends GetxController {
     return null;
   }
 
+  /// Clima previsto ou escolhido manualmente para [date], quando conhecido.
+  ({WeatherMood mood, int? maxTempC, bool closed, bool fromForecast})?
+  weatherForDate(DateTime date) {
+    final dayOnly = DateTime(date.year, date.month, date.day);
+    final draft = days.firstWhereOrNull(
+      (d) =>
+          d.date.year == dayOnly.year &&
+          d.date.month == dayOnly.month &&
+          d.date.day == dayOnly.day,
+    );
+    final cached = _forecastCache[_dateKey(dayOnly)];
+    if (draft != null && draft.closed) {
+      return (
+        mood: cached?.mood ?? draft.weather,
+        maxTempC: cached?.maxTempC ?? draft.temperatureC,
+        closed: true,
+        fromForecast: cached != null || draft.temperatureC != null,
+      );
+    }
+    if (draft != null && draft.weatherChosen) {
+      return (
+        mood: draft.weather,
+        maxTempC: draft.temperatureC ?? cached?.maxTempC,
+        closed: false,
+        fromForecast: true,
+      );
+    }
+    if (cached != null) {
+      return (
+        mood: cached.mood,
+        maxTempC: cached.maxTempC,
+        closed: false,
+        fromForecast: true,
+      );
+    }
+    if (draft != null) {
+      return (
+        mood: draft.weather,
+        maxTempC: draft.temperatureC,
+        closed: false,
+        fromForecast: draft.temperatureC != null,
+      );
+    }
+    return null;
+  }
+
   Future<DayAdDraft> createCatalogAd(CatalogTheme theme) async {
     final count = customAds.where((a) => a.customTheme == theme).length;
     final now = clock();
